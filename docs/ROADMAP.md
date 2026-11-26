@@ -101,7 +101,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
 ## Phase 2 — Demand Forecasting & Inventory Optimisation (30–45 hours)
 
 ### P2.1 — Build weekly demand dataset and perform EDA
-- Status: TODO
+- Status: DONE (2026-11-25)
 - Acceptance criteria:
   - Duplicates, missing periods, zero sales and outliers are investigated.
   - Product lifecycle and stockout-censored sales limitations are considered.

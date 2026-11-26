@@ -14,7 +14,7 @@ and digital transformation (the target role brief is in `docs/PROJECT_BRIEF.md`)
 | # | Project | Question it answers | Status |
 |---|---|---|---|
 | 1 | **Supply Planning Control Tower** | Where are demand, supply, capacity and inventory out of balance, and by when? | Data model, ingestion, KPIs and exceptions done ([Phase 1](#phase-1--supply-planning-control-tower) below). BI report blocked — see [Limitations](#known-limitations). |
-| 2 | **Demand Forecasting & Inventory Optimisation** | Would a forecast beat a simple baseline, and how would that change a replenishment decision? | Not started. |
+| 2 | **Demand Forecasting & Inventory Optimisation** | Would a forecast beat a simple baseline, and how would that change a replenishment decision? | Weekly demand EDA done ([Phase 2](#phase-2--demand-forecasting--inventory-optimisation) below). Forecasting not started. |
 | 3 | **ERP-to-APS Digital Transformation Simulator** | Can a business process be turned into traceable requirements, tests and a transparent planning simulation? | Not started. |
 
 Full task-by-task status lives in `docs/ROADMAP.md`.
@@ -79,6 +79,38 @@ Running the pipeline below against the committed 120-product sample (`data/sampl
 
 All four numbers are reproduced by the manual verification steps in [Getting started](#getting-started).
 
+## Phase 2 — Demand Forecasting & Inventory Optimisation
+
+### P2.1 — Weekly demand EDA
+
+Before any forecast is built, `notebooks/p2_1_demand_eda.ipynb` asks whether
+`analytics.fct_demand_actual` is trustworthy enough to learn from: duplicates, missing SKU-weeks,
+zero-demand runs, stockout censoring and outliers. Reusable checks live in
+`src/supply_planning/eda/demand.py` (unit-tested, no database needed) and are only called from the
+notebook against the real data.
+
+Findings on the sample dataset, reproduced identically across two independent re-executions
+(`jupyter nbconvert --execute`):
+
+- **0 duplicate SKU-weeks** — the primary key holds, checked directly, not just trusted from the
+  schema.
+- **1 missing SKU-week** (`APPAREL-001`, 2026-09-21) — matches the known P1.3/P1.4 edge case
+  exactly.
+- **1 zero-demand run of ≥3 weeks** (`APPAREL-002`, 2026-03-02 to 2026-03-16) — not stocked out,
+  so a genuine zero, not censored demand; matches the known P1.3 edge case exactly.
+- **4.2% of SKU-weeks flagged `was_stocked_out`** — a real share of recorded demand that likely
+  understates true demand and must not be fed to a forecasting model as if it were observed.
+- **26 SKU-weeks (0.7%) flagged by a per-product IQR outlier check**, none from the zero-width/
+  sparse-demand failure mode that this method is known to have on intermittent series (see the
+  notebook §5 for why that check matters before trusting the count).
+- **No real product-lifecycle signal.** A raw week-count difference by product exists, but it is
+  fully explained by the already-known missing-SKU-week defect above, not a launch/end-of-life
+  pattern — confirmed in the notebook, not assumed.
+
+**Business decision closed in P2.1** (`docs/BUSINESS_RULES.md` §6): collection end-of-life is
+**not modelled in v1** — the P1.3 generator gives every SKU a full history, so there is no real
+end-of-life case in this fixture to design a coverage rule against.
+
 ## Getting started
 
 Tested on macOS with Python 3.14.3 and PostgreSQL installed via Homebrew.
@@ -119,12 +151,18 @@ PYTHONPATH=src python scripts/run_ingestion.py
 # 8. Run the planning KPIs: the projected-inventory recurrence for every
 #    product, written to analytics.fct_projected_inventory
 PYTHONPATH=src python scripts/run_planning.py
+
+# 9. (Optional) Re-run the P2.1 weekly demand EDA notebook headlessly —
+#    reproducible: two independent runs produce identical text findings
+python -m ipykernel install --user --name python3 --display-name "Python 3 (supply-planning)"
+jupyter nbconvert --to notebook --execute --output p2_1_demand_eda.ipynb notebooks/p2_1_demand_eda.ipynb
 ```
 
-Expected result at step 5: `100 passed`. Steps 7 and 8 are the only steps that write to
+Expected result at step 5: `109 passed`. Steps 7 and 8 are the only steps that write to
 PostgreSQL; step 7 should report exactly 4 issues (see `data/sample/README.md` for exact keys),
 and step 8 should flag most SKUs as `infeasible_replenishment` — expected, per the limitation
-above, not an error.
+above, not an error. Step 9's expected findings are listed in [Phase 2](#p21--weekly-demand-eda)
+above.
 
 ## Repository structure
 
@@ -133,10 +171,11 @@ above, not an error.
 ├── CLAUDE.md                 # Working contract and teaching rules for AI-assisted sessions
 ├── docs/                      # Business rules, data dictionary, architecture, roadmap, session log
 ├── sql/                       # Versioned DDL: schemas, tables, planning outputs (run in order)
-├── src/supply_planning/       # Generator, ingestion, and planning-calculation packages
+├── src/supply_planning/       # Generator, ingestion, planning-calculation and EDA packages
 ├── scripts/                   # CLI entry points (generate / ingest / plan)
+├── notebooks/                  # EDA notebooks (reproducible: calls only reusable src/ functions)
 ├── data/sample/                # Small, committed, deterministic fixture with documented edge cases
-└── tests/                     # pytest suite — determinism, ingestion, and the hand-checked KPI example
+└── tests/                     # pytest suite — determinism, ingestion, planning and EDA checks
 ```
 
 ## Known limitations
@@ -156,7 +195,13 @@ above, not an error.
 - **Replenishment suggestions are computed but not persisted** to any table — `replenishment.py`
   returns a suggested order quantity/date, but P1.5's acceptance criteria only required the logic
   and its tests, not a stored output.
-- **Phases 2 and 3 (forecasting, ERP integration) are not started.**
+- **Collection end-of-life is not modelled (closed in P2.1).** The sample dataset gives every SKU
+  a full 30-week history; there is no real launch/discontinuation case to validate a rule against
+  yet. Revisit only if a later task needs one — that means extending the P1.3 generator first.
+- **The IQR outlier check is unstable on very sparse SKUs** (Q1 == Q3 == 0 flags every nonzero
+  week) — disclosed and checked for in the notebook, not hidden; it did not actually occur in this
+  fixture (0 of 26 flagged weeks), but would need a different method for a sparser dataset.
+- **Forecasting and ERP integration (P2.2+ and Phase 3) are not started.**
 
 ## License / provenance
 
