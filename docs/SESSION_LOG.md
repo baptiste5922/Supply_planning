@@ -503,3 +503,79 @@ Append one entry after each meaningful working session. Keep entries concise and
 - **Question I can now answer without AI:** why weeks of cover and the projected-inventory
   recurrence answer two different questions despite both reading the same inventory position, and
   why a projected shortage is a quantity rather than a date.
+
+### 2026-11-25 — P2.1 Weekly demand EDA
+
+- **Goal:** before any forecasting model is built in Phase 2, check whether
+  `analytics.fct_demand_actual` is trustworthy enough to learn from — duplicates, missing
+  SKU-weeks, zero-demand runs, stockout censoring and outliers — and close the one remaining open
+  business question P2.1 explicitly depends on (`docs/BUSINESS_RULES.md` §6, "Collection
+  end-of-life").
+- **Implemented:**
+  - **Business decision (user-confirmed before coding):** collection end-of-life is **not
+    modelled in v1** — the P1.3 generator gives every SKU a full 30-week history, so there is no
+    real launch/discontinuation case in this fixture to design a coverage rule against.
+    `docs/BUSINESS_RULES.md` §6 and `docs/DATA_DICTIONARY.md` §1 updated to close the question
+    with that reasoning.
+  - `src/supply_planning/eda/demand.py`: `load_weekly_demand` (reads the existing
+    `product_id x week_start_date` grain, no new aggregation), `find_duplicate_sku_weeks`,
+    `find_missing_sku_weeks` (recomputes `missing_sku_week` from `analytics` directly, since
+    ingestion's `QualityReport` that already finds this is never persisted), `find_zero_demand_runs`,
+    `summarize_stockout_censoring`, `find_outliers_iqr` (per-product Tukey's rule, with its
+    zero-width/sparse-demand failure mode disclosed in the docstring rather than patched around).
+  - `tests/test_demand_eda.py` (9 tests): one hand-built case per function, including the IQR
+    method's known sparse-data failure mode as an explicit, asserted case — not just a comment.
+  - `requirements.txt`: added `matplotlib`, `ipykernel`, `nbconvert` (not the full `notebook` web
+    app — nothing in the roadmap needs the browser UI, only the ability to write and execute one).
+  - `notebooks/p2_1_demand_eda.ipynb`: loads the real sample data, runs every check above, plots
+    total and per-family weekly demand, and ends with a summary cell that only prints already-
+    computed variables (never restates a number by hand, so it cannot drift out of sync on a
+    re-run).
+  - `README.md`: new "Phase 2" section with the findings below, a step 9 to reproduce the notebook
+    headlessly, repository-structure tree and known-limitations updates, test count corrected
+    (`100` → `109`).
+- **Concepts learned:** why a week-count difference between products is not automatically a
+  lifecycle signal — the first execution of the notebook showed `APPAREL-001` with 29 weeks
+  against 119 products with 30, which looked exactly like a real launch/end-of-life case, until
+  reconciling it against the already-known `missing_sku_week` defect (section 2's own output)
+  showed it was fully explained by that one data-quality defect, not a lifecycle effect. Caught by
+  actually executing the notebook and reading its real output, not by assuming the check was
+  correct; the notebook's section 6 now performs that reconciliation explicitly instead of reading
+  a raw count difference at face value. Also: why IQR (not a z-score) is the right default for a
+  non-negative, zero-heavy series, and why that method's own failure mode (collapsing to a
+  zero-width band on sparse series) is worth asserting as a test case, not just mentioning in a
+  docstring.
+- **Checks run and actual results:**
+  - `python -m pytest tests/test_demand_eda.py` → `9 passed`; full suite `python -m pytest` →
+    `109 passed` (100 pre-existing + 9 new), no regressions.
+  - `jupyter nbconvert --to notebook --execute` run twice independently on the corrected notebook;
+    diffed every code cell's text output (stream/execute_result/error) between the two runs →
+    byte-identical, confirming the reproducibility acceptance criterion directly rather than only
+    trusting the computation is deterministic.
+  - Real findings from the executed notebook, cross-checked against the known sample-data facts
+    from the P1.3/P1.4 session log entries: 0 duplicate SKU-weeks; exactly 1 missing SKU-week
+    (`APPAREL-001`, 2026-09-21 — the documented P1.3 edge case); exactly 1 zero-demand run of ≥3
+    weeks (`APPAREL-002`, 2026-03-02 to 2026-03-16, `any_stocked_out = False` — the documented
+    genuine-zero edge case, not censored); 4.2% of SKU-weeks flagged `was_stocked_out` overall; 26
+    SKU-weeks (0.7%) flagged by the IQR check, 0 of them from its zero-width failure mode.
+  - Database state reused from P1.4/P1.5, re-verified before trusting it: `analytics.fct_demand_actual`
+    = 3599 rows, `analytics.dim_product` = 120 rows — exact match to the P1.4 session log.
+  - The machine was under unrelated heavy load for most of this session (another session's test
+    run; load average briefly above 13) — `import pandas` alone took over 20 minutes wall-clock at
+    one point despite 0% CPU time, and the full test suite took ~12 minutes of wall time for what
+    is normally a fast suite. Commands were left to finish rather than re-run, to avoid compounding
+    the load; this explains the session's unusually long wall-clock time and is unrelated to any
+    code correctness question.
+- **Known limitations / decisions:** collection end-of-life stays unmodelled (see above) — a
+  deliberate v1 scope cut, not an oversight; revisiting it means extending the P1.3 generator
+  first, not inventing a rule inside the EDA. The IQR outlier check is disclosed as unstable on
+  very sparse SKUs, even though that failure mode did not actually occur in this fixture (checked,
+  not assumed). `was_stocked_out` is surfaced but never used to adjust `units_sold` — Phase 2's
+  forecasting model (P2.2/P2.3) is where a decision about how to treat censored weeks must
+  actually be made, not here.
+- **Next task:** P2.2 — define the forecast experiment (target, grain, horizon, forecast origin,
+  chronological validation), informed directly by this EDA's findings — particularly the 4.2%
+  stockout-censoring share and the fact that no lifecycle segmentation is needed for this dataset.
+- **Question I can now answer without AI:** why a product having fewer weeks of history than
+  others is not automatically a lifecycle signal, and what check actually distinguishes "a data
+  defect that happens to look like a lifecycle effect" from a real one.

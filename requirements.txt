@@ -15,3 +15,12 @@ python-dotenv==1.1.1
 
 # Automated tests.
 pytest==9.0.1
+
+# Phase 2 EDA (P2.1): static plots of weekly demand, and the ability to run
+# a notebook as a Jupyter kernel / execute it headlessly for the
+# reproducibility check required by P2.1's acceptance criteria. The full
+# `notebook` web app is deliberately not installed - nothing in the roadmap
+# needs the browser UI, only the ability to write and run one.
+matplotlib==3.11.2
+ipykernel==7.4.0
+nbconvert==7.17.2

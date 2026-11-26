@@ -238,8 +238,14 @@ To be decided before the related implementation. **Do not silently invent an ans
       the distortion materially affects the forecast.
 - [ ] **Size substitution.** If size 42 is out of stock, does the customer take 43 or walk away?
       This changes the definition of a shortage for the `FOOT` family. *(affects P1.5)*
-- [ ] **Collection end-of-life.** How do we represent a SKU replaced by next season's model?
-      Should an inactive SKU disappear from the coverage calculation? *(affects P1.2 and P2.1)*
+- [x] **Collection end-of-life.** *Decided in P2.1:* **not modelled in v1.** The P1.3 generator
+      gives every SKU a full history across the fixture's entire window (no launch or
+      discontinuation date), so the current sample data has no real end-of-life case to compute
+      a coverage rule against. Same treatment as e-commerce returns above: a disclosed limitation
+      of the synthetic dataset, not a silently invented coverage rule. The P2.1 EDA documents the
+      absence explicitly rather than guessing which SKUs "should" be treated as inactive. Revisit
+      only if a later task needs a real end-of-life SKU to test against — that would mean
+      extending the P1.3 generator first, not inventing the rule inside the EDA.
 - [x] **Source of truth per field.** *Decided for Phases 1-2 in `docs/ARCHITECTURE.md` §4:*
       operational facts flow one way ERP -> analytics, Odoo wins on catalogue, stock and purchase
       orders, configuration owns the planning parameters, and this project owns only what it

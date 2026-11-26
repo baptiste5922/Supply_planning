@@ -45,8 +45,9 @@ one row; the same model in size 43 is a different row.
 reported, not defaulted to a guessed family — every downstream assumption lookup depends on it.
 
 **Deferred (not a field in v1):** an `is_active` / end-of-life flag. `docs/BUSINESS_RULES.md` §6
-leaves "collection end-of-life" an open question that affects **P1.2**, i.e. the next task, not
-this one. Adding the column now would be inventing the answer early.
+decided in **P2.1** not to model collection end-of-life in v1 — the P1.3 generator gives every
+SKU a full history, so there is no real end-of-life case to carry a flag for yet. Adding the
+column now would still be inventing an answer with nothing to validate it against.
 
 ---
 
