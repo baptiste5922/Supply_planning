@@ -86,7 +86,7 @@
 | **Demand grain** | `SKU × week` | A daily grain is dominated by the day-of-week retail effect rather than by real demand; it produces many zeros and a precision the purchasing decision cannot consume. |
 | **Main entity** | SKU (size-level for `FOOT`) | This is the level at which we order and hold stock. |
 | **Planning horizon** | 13 rolling weeks | Covers the longest supplier lead time `[ASM-04]` plus a decision margin. |
-| **History** | 2024-W01 → current week | ~3 years, enough annual cycles to estimate seasonality in Phase 2. |
+| **History** | 2024-W01 → current week | ~3 years, enough annual cycles to estimate seasonality in Phase 2. **Design intent only** — the P1.3 synthetic fixture actually generated covers 30 weeks, not 3 years; no annual seasonality can be estimated or validated from it. See `docs/FORECAST_EXPERIMENT.md` §3 (decided in P2.2). |
 | **Planning origin** | Monday of the current week | The plan is recomputed on Monday morning from Sunday-evening stock. |
 | **Refresh frequency** | Weekly | Aligned with the Supply Planner's decision cycle. |
 | **Week definition** | ISO 8601 week, starting **Monday**, identified by its `week_start_date` | Unambiguous standard, avoids US/EU convention clashes. |
