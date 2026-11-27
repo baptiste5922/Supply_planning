@@ -108,7 +108,8 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   - EDA notebook is reproducible; reusable functions live in `src/`.
 
 ### P2.2 — Define forecast experiment
-- Status: TODO
+- Status: DONE (2026-11-26)
+- Deliverables: `docs/FORECAST_EXPERIMENT.md`, `src/supply_planning/forecasting/split.py`
 - Acceptance criteria:
   - Target, grain, horizon and forecast origin are explicit.
   - Chronological validation is used.

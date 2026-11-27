@@ -579,3 +579,56 @@ Append one entry after each meaningful working session. Keep entries concise and
 - **Question I can now answer without AI:** why a product having fewer weeks of history than
   others is not automatically a lifecycle signal, and what check actually distinguishes "a data
   defect that happens to look like a lifecycle effect" from a real one.
+
+### 2026-11-26 — P2.2 Forecast experiment design
+
+- **Goal:** fix target, grain, horizon, forecast origin and validation strategy before any model
+  is built in P2.3, so the evaluation cannot leak the future into training by construction.
+- **Implemented:**
+  - `docs/FORECAST_EXPERIMENT.md`: target = `units_sold` at the existing `product_id` x
+    `week_start_date` grain; horizon = 13 weeks (matches the business planning horizon, not a
+    modelling convenience); stockout-censored weeks kept as the raw target (no imputation,
+    `was_stocked_out` surfaced as a lagged feature candidate and as an error-segmentation key for
+    P2.3); a leakage-risk table (per-fold feature recomputation, `was_stocked_out` of the target
+    week itself being unavailable at forecast time, the known `APPAREL-001` missing-week defect,
+    full-history IQR flags not being reusable per fold).
+  - **Found and disclosed a gap between business intent and the actual fixture:** `docs/BUSINESS_RULES.md`
+    §3 states ~3 years of history "enough to estimate seasonality," but the real P1.3-generated
+    sample only covers 30 weeks. Added a correction note directly on that table row rather than
+    letting `FORECAST_EXPERIMENT.md` quietly contradict it. Consequence: no annual seasonality can
+    be estimated or validated from this fixture, and a single 80/20 split would leave only one
+    13-week test window.
+  - **User-confirmed design choice:** rolling-origin backtest with a 13-week minimum training
+    window (symmetric with the horizon) and a 1-week step, over the alternative of an 8-week
+    minimum (more folds, less representative early folds) or a single chronological split (no
+    sense of error variance). Produces exactly 5 origins on the current 30-week fixture.
+  - `src/supply_planning/forecasting/split.py`: `rolling_origin_splits()` — builds the folds
+    above from a sorted, de-duplicated weekly calendar; raises on unsorted or duplicate input
+    instead of silently correcting it; returns an empty list (not an error) when there is too
+    little history for even one fold.
+  - `tests/test_forecast_split.py` (9 tests): fold count and train-window growth on the 30-week
+    fixture, train/test disjointness and chronological ordering (the actual leakage check), test
+    windows advancing across folds, the empty-list case, and the three input-validation errors.
+- **Concepts learned:** why a random train/test shuffle is specifically wrong for time series
+  (it lets a model trained on a later week "help" predict an earlier one, which can never happen
+  at a real forecast origin); why evaluating only an averaged error across a 13-week horizon can
+  hide a model that is accurate at lead week 1 and useless at lead week 13; why reporting one
+  number from one split is not the same as measuring a split's variance.
+- **Checks run and actual results:**
+  - `python -m pytest tests/test_forecast_split.py` → `9 passed` (438s wall-clock; machine still
+    under heavy unrelated load, consistent with the P2.1 entry).
+  - `python -m pytest` (full suite) → `118 passed` (109 pre-existing + 9 new), no regressions.
+    The machine was under memory pressure during this session (~112 MB free pages, several heavy
+    apps open concurrently) rather than CPU contention — same swap-thrashing symptom already
+    logged in the P2.1 entry, not a project issue.
+- **Known limitations / decisions:** 5 backtest folds is thin and disclosed as such, not
+  presented as a robust error-variance estimate. The missing-SKU-week imputation rule is named as
+  a leakage risk here but deliberately left as a P2.3 decision, since it needs an actual model to
+  evaluate sensitivity against. No model, baseline or feature has been built yet — this task is
+  experiment design only.
+- **Next task:** P2.3 — implement a seasonal-naive (or similar) baseline plus one statistical
+  model, evaluated with `rolling_origin_splits`, reporting MAE/RMSE per lead week and segmented by
+  `was_stocked_out`.
+- **Question I can now answer without AI:** why a rolling-origin backtest is needed instead of a
+  single chronological split when the forecast horizon is a large fraction of the available
+  history, and what exactly "leakage" means for a time-series train/test split.
