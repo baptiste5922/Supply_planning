@@ -14,7 +14,7 @@ and digital transformation (the target role brief is in `docs/PROJECT_BRIEF.md`)
 | # | Project | Question it answers | Status |
 |---|---|---|---|
 | 1 | **Supply Planning Control Tower** | Where are demand, supply, capacity and inventory out of balance, and by when? | Data model, ingestion, KPIs and exceptions done ([Phase 1](#phase-1--supply-planning-control-tower) below). BI report blocked — see [Limitations](#known-limitations). |
-| 2 | **Demand Forecasting & Inventory Optimisation** | Would a forecast beat a simple baseline, and how would that change a replenishment decision? | Weekly demand EDA done ([Phase 2](#phase-2--demand-forecasting--inventory-optimisation) below). Forecasting not started. |
+| 2 | **Demand Forecasting & Inventory Optimisation** | Would a forecast beat a simple baseline, and how would that change a replenishment decision? | EDA, experiment design, baseline and statistical model comparison done ([Phase 2](#phase-2--demand-forecasting--inventory-optimisation) below). Replenishment scenarios (P2.4+) not started. |
 | 3 | **ERP-to-APS Digital Transformation Simulator** | Can a business process be turned into traceable requirements, tests and a transparent planning simulation? | Not started. |
 
 Full task-by-task status lives in `docs/ROADMAP.md`.
@@ -111,6 +111,49 @@ Findings on the sample dataset, reproduced identically across two independent re
 **not modelled in v1** — the P1.3 generator gives every SKU a full history, so there is no real
 end-of-life case in this fixture to design a coverage rule against.
 
+### P2.2 — Forecast experiment design
+
+`docs/FORECAST_EXPERIMENT.md` fixes, before any model is built: target (`units_sold`), grain
+(`product_id` x `week_start_date`), horizon (13 weeks, the business planning horizon), and a
+chronological **rolling-origin backtest** (`src/supply_planning/forecasting/split.py`) — never a
+random shuffle of weeks. Found and disclosed a gap between business intent and the actual data:
+`docs/BUSINESS_RULES.md` assumed ~3 years of history to estimate seasonality; the real sample
+only covers 30 weeks, so no annual seasonality can be estimated or validated from it. On this
+fixture the backtest produces exactly **5 folds** (13-17 training weeks each, always followed by
+a 13-week test window).
+
+### P2.3 — Baseline vs. statistical models
+
+`notebooks/p2_3_baseline_vs_statistical.ipynb` compares four models — **naive** (last observed
+week repeated), **Holt** (additive trend, no season), **Holt-Winters** (additive trend and
+season, `seasonal_periods=4` — an illustrative assumption, not a validated Alpiflow cycle) and
+**Croston** (1972 — smooths demand *size* and the *interval* between non-zero weeks separately,
+built specifically for intermittent demand; see `src/supply_planning/forecasting/models.py`) —
+over the 5 P2.2 backtest folds, 120 products, 13 lead weeks each (31,200 forecast rows total).
+
+**Result, reproduced identically across two independent re-executions:**
+
+| model | MAE | RMSE | R² |
+|---|---|---|---|
+| **croston** | **5.67** | **7.60** | **0.51** |
+| naive | 6.22 | 8.72 | 0.35 |
+| holt | 7.60 | 11.53 | −0.13 |
+| holt_winters | 7.81 | 11.81 | −0.18 |
+
+**Croston beats naive on every metric, overall and in every product family** (e.g. NUTRI MAE
+10.76 vs. 11.64; PACK 1.74 vs. 2.25) — the one model built specifically for intermittent, zero-
+heavy demand is the one that actually improves on the baseline. Holt and Holt-Winters still
+score a **negative R²** — worse than simply forecasting each SKU's average demand. The likely
+cause, not just an assumption: their training windows are short (13-17 weeks) and demand is
+noisy per SKU, so a fitted trend or a `seasonal_periods=4` component picks up noise rather than
+a real pattern, and that error compounds over a 13-week horizon — Croston avoids this because it
+has no trend/seasonal component to overfit, only a smoothed size and a smoothed interval. Error
+is consistently higher on `was_stocked_out` weeks for every model (e.g. croston MAE 10.2 censored
+vs. 5.5 observed) — expected, since those weeks are already known to be censored demand (P2.1),
+not a model-specific weakness. Croston's own known limitation is disclosed in the code, not
+hidden: the classic method is a *positively biased* estimator (Syntetos & Boylan, 2001); the
+bias-corrected variant (SBA) was not implemented, so this result is for the textbook method.
+
 ## Getting started
 
 Tested on macOS with Python 3.14.3 and PostgreSQL installed via Homebrew.
@@ -156,13 +199,17 @@ PYTHONPATH=src python scripts/run_planning.py
 #    reproducible: two independent runs produce identical text findings
 python -m ipykernel install --user --name python3 --display-name "Python 3 (supply-planning)"
 jupyter nbconvert --to notebook --execute --output p2_1_demand_eda.ipynb notebooks/p2_1_demand_eda.ipynb
+
+# 10. (Optional) Re-run the P2.3 baseline-vs-statistical model comparison
+#     headlessly — also reproducible across independent runs
+jupyter nbconvert --to notebook --execute --output p2_3_baseline_vs_statistical.ipynb notebooks/p2_3_baseline_vs_statistical.ipynb
 ```
 
-Expected result at step 5: `109 passed`. Steps 7 and 8 are the only steps that write to
+Expected result at step 5: `139 passed`. Steps 7 and 8 are the only steps that write to
 PostgreSQL; step 7 should report exactly 4 issues (see `data/sample/README.md` for exact keys),
 and step 8 should flag most SKUs as `infeasible_replenishment` — expected, per the limitation
 above, not an error. Step 9's expected findings are listed in [Phase 2](#p21--weekly-demand-eda)
-above.
+above; step 10's in [P2.3](#p23--baseline-vs-statistical-models).
 
 ## Repository structure
 
@@ -171,7 +218,7 @@ above.
 ├── CLAUDE.md                 # Working contract and teaching rules for AI-assisted sessions
 ├── docs/                      # Business rules, data dictionary, architecture, roadmap, session log
 ├── sql/                       # Versioned DDL: schemas, tables, planning outputs (run in order)
-├── src/supply_planning/       # Generator, ingestion, planning-calculation and EDA packages
+├── src/supply_planning/       # Generator, ingestion, planning-calculation, EDA and forecasting packages
 ├── scripts/                   # CLI entry points (generate / ingest / plan)
 ├── notebooks/                  # EDA notebooks (reproducible: calls only reusable src/ functions)
 ├── data/sample/                # Small, committed, deterministic fixture with documented edge cases
@@ -201,7 +248,17 @@ above.
 - **The IQR outlier check is unstable on very sparse SKUs** (Q1 == Q3 == 0 flags every nonzero
   week) — disclosed and checked for in the notebook, not hidden; it did not actually occur in this
   fixture (0 of 26 flagged weeks), but would need a different method for a sparser dataset.
-- **Forecasting and ERP integration (P2.2+ and Phase 3) are not started.**
+- **Holt and Holt-Winters both score a negative R² on this fixture (P2.3)** — worse than
+  forecasting each SKU's average demand. A genuine finding given 30 weeks of short, noisy,
+  intermittent-demand history, not evidence the modelling approach is wrong; Croston (built for
+  exactly this kind of demand) does beat the naive baseline on the same data.
+- **`seasonal_periods=4` for Holt-Winters is an illustrative assumption, not a validated Alpiflow
+  cycle** — no business document defines a short demand cycle; 4 was chosen only because it is
+  numerically fittable inside the smallest (13-week) backtest training window.
+- **Croston's method (P2.3) is the classic, positively-biased estimator** (Syntetos & Boylan,
+  2001) — the bias-corrected variant (SBA) is not implemented, so its reported accuracy is for
+  the textbook method, not a corrected one.
+- **Replenishment scenarios and ERP integration (P2.4+ and Phase 3) are not started.**
 
 ## License / provenance
 

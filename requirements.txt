@@ -24,3 +24,9 @@ pytest==9.0.1
 matplotlib==3.11.2
 ipykernel==7.4.0
 nbconvert==7.17.2
+
+# Phase 2 baseline and statistical models (P2.3): Holt and Holt-Winters
+# exponential smoothing for the per-SKU forecast comparison against the
+# naive baseline. No other new modelling dependency is needed - naive
+# itself is plain pandas/numpy.
+statsmodels==0.14.5
