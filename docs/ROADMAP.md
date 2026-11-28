@@ -116,13 +116,19 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   - Leakage risks are documented.
 
 ### P2.3 — Implement baseline and statistical model
-- Status: TODO
+- Status: DONE (2026-11-27)
+- Deliverables: `src/supply_planning/forecasting/{models,metrics,evaluate}.py`,
+  `notebooks/p2_3_baseline_vs_statistical.ipynb`
 - Acceptance criteria:
   - Seasonal naïve or other appropriate simple baseline is evaluated.
   - At least one suitable statistical model is compared.
   - MAE/RMSE are calculated at documented grains.
   - MAPE is used only with caveats if relevant.
   - Model performance is reported by relevant segments where feasible.
+- Finding: the naive baseline beat both Holt and Holt-Winters on every metric on this fixture;
+  Croston's method (added 2026-11-28), built specifically for intermittent demand, beat naive in
+  turn on every metric and every family (see README.md "P2.3 — Baseline vs. statistical models"
+  and the 2026-11-27/2026-11-28 session log entries).
 
 ### P2.4 — Translate forecast into planning scenarios
 - Status: TODO

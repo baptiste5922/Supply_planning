@@ -632,3 +632,127 @@ Append one entry after each meaningful working session. Keep entries concise and
 - **Question I can now answer without AI:** why a rolling-origin backtest is needed instead of a
   single chronological split when the forecast horizon is a large fraction of the available
   history, and what exactly "leakage" means for a time-series train/test split.
+
+### 2026-11-27 — P2.3 Baseline and statistical model comparison
+
+- **Goal:** evaluate a naive baseline against at least one statistical model, using the P2.2
+  rolling-origin backtest, reporting MAE/RMSE per lead week and segmented by relevant groups —
+  without assuming in advance that the statistical model would win.
+- **Implemented:**
+  - `src/supply_planning/forecasting/models.py`: `naive_forecast` (last observed week repeated);
+    `holt_forecast` (additive-trend exponential smoothing, statsmodels `Holt`); `holt_winters_forecast`
+    (additive trend + season, statsmodels `ExponentialSmoothing`, `seasonal_periods=4` labelled
+    explicitly as an illustrative assumption, not a validated Alpiflow cycle — no business
+    document defines a short demand cycle; 4 is the largest period that still leaves two full
+    cycles inside the smallest 13-week training fold). All forecasts clipped at 0 (`units_sold`
+    is never negative); fit failures return `NaN` rather than raising, so one pathological SKU
+    cannot crash the whole backtest.
+  - `src/supply_planning/forecasting/metrics.py`: `mae`, `rmse` (the roadmap's required
+    metrics), plus `mse`, `rss`, `r_squared` as supplementary diagnostics (user-requested), each
+    with the caveat under which it should be read; `summarize_errors` aggregates the long-format
+    backtest table by any group of columns. MAPE is deliberately not implemented — `units_sold`
+    is zero for a meaningful share of SKU-weeks, which makes a percentage error undefined or
+    dominated by extreme rows (the roadmap's own caveat for MAPE).
+  - `src/supply_planning/forecasting/evaluate.py`: `run_backtest` ties `split.py` and
+    `models.py` together — one long-format row per (fold, product, lead week, model).
+    `weekly_series_by_product` fills the one known missing SKU-week (`APPAREL-001`) with 0,
+    **user-confirmed decision**, applied uniformly to the whole calendar rather than special-cased
+    to that one SKU/week.
+  - `tests/test_forecast_models.py`, `test_forecast_metrics.py`, `test_forecast_evaluate.py`
+    (18 tests): naive correctness, Holt extrapolating a hand-built linear trend, negative-forecast
+    clipping for both Holt and Holt-Winters, Holt-Winters learning a hand-built 4-week spike
+    position, Holt-Winters returning `NaN` (not raising) on a training window shorter than two
+    seasonal cycles, hand-calculated MAE/RMSE/MSE/RSS/R² including the zero-variance-actual NaN
+    case, and backtest row-count/column/leakage-adjacent checks (`was_stocked_out` carried for
+    the *forecasted* week, not the training weeks).
+  - `notebooks/p2_3_baseline_vs_statistical.ipynb`: runs all three models over the real 5-fold
+    backtest (120 products, 13 lead weeks, 23,400 result rows), reports MAE/RMSE/MSE/RSS/R²
+    overall, by lead week (plot), by family, and by `was_stocked_out`; checks Holt-Winters'
+    actual fit-failure rate rather than assuming `seasonal_periods=4` is numerically safe.
+  - `requirements.txt`: added `statsmodels==0.14.5` (Holt and Holt-Winters only; naive needs
+    nothing beyond pandas/numpy already present).
+  - `README.md`: new P2.2/P2.3 sections with the real findings below, step 10 to reproduce the
+    P2.3 notebook headlessly, test count corrected (`109` → `136`), known-limitations updated.
+- **Concepts learned:** why `R²` can be negative (worse than forecasting the sample mean) and
+  what that implies about a fitted trend/season on a short, noisy series; why MAPE is specifically
+  unsuitable for intermittent, zero-heavy demand; why an unnormalised metric like RSS is only
+  comparable across groups of equal size, unlike MSE.
+- **Checks run and actual results:**
+  - `python -m pytest tests/test_forecast_models.py tests/test_forecast_metrics.py tests/test_forecast_evaluate.py`
+    → `18 passed`; full suite `python -m pytest` → `136 passed` (118 pre-existing + 18 new), no
+    regressions.
+  - `jupyter nbconvert --to notebook --execute` run twice independently; diffed every cell's text
+    and image output between the two runs → byte-identical, confirming reproducibility directly.
+  - **Real result, not assumed:** the naive baseline **beat both Holt and Holt-Winters on every
+    metric, overall and in every product family** (overall MAE: naive 6.22, holt 7.60,
+    holt_winters 7.81; overall R²: naive 0.35, holt −0.13, holt_winters −0.18). Holt-Winters had
+    0% outright fit failures (0/600 fold×product combinations), though at least one
+    `ConvergenceWarning` was observed during testing (suboptimal but non-crashing convergence,
+    consistent with the NaN-only-on-real-failure design). Error is higher on `was_stocked_out`
+    weeks for every model (e.g. naive MAE 11.2 censored vs. 6.0 observed) — expected per P2.1,
+    not a model-specific weakness.
+- **Known limitations / decisions:** `seasonal_periods=4` remains an illustrative, unvalidated
+  assumption, not a confirmed Alpiflow cycle — the notebook reports this explicitly rather than
+  treating a 0% fit-failure rate as validation of the assumption itself. The honest negative
+  result (statistical models losing to naive) is reported as-is; no attempt was made to reframe
+  it as a win. No replenishment logic has been touched — P2.4 is a separate, later component.
+- **Next task:** P2.4 — translate the forecast into replenishment scenarios (lead time, stock
+  position, inbound supply), keeping forecasting and replenishment policy as separate components.
+- **Question I can now answer without AI:** why a negative R² is possible and what it says about
+  a model relative to the trivial "always predict the mean" baseline, and why naive beating two
+  more sophisticated models on this specific dataset is a real, reportable finding rather than a
+  sign something was implemented incorrectly.
+
+### 2026-11-28 — P2.3 follow-up: added Croston's method
+
+- **Goal:** test, empirically rather than by assumption, whether a model built specifically for
+  intermittent demand (as opposed to a generic trend/season model) could beat the naive baseline
+  on this fixture — triggered by a user question about whether other model families (sigmoid,
+  KNN, Fourier/"Riemann series") might raise R², which surfaced the more useful question of
+  whether *any* added flexibility helps given only 13-17 training points, versus a method that
+  targets the actual structure of this data (many zeros, occasional non-zero demand).
+- **Implemented:**
+  - `src/supply_planning/forecasting/models.py`: `croston_forecast` — Croston's method (1972).
+    Smooths demand *size* and the *interval* between non-zero weeks separately (fixed
+    `alpha=0.1`, a literature default, not tuned per SKU to avoid the same overfitting risk
+    this method is meant to avoid), then forecasts flat at `size / interval`. Handles an
+    all-zero training series (returns 0) and a single non-zero observation (falls back to the
+    initial size/interval with no smoothing update) without special-casing either in the caller.
+    Docstring discloses the known limitation up front: classic Croston is a positively biased
+    estimator (Syntetos & Boylan, 2001); the bias-corrected SBA variant was not implemented, so
+    this reports the textbook method's accuracy, not a corrected one.
+  - `tests/test_forecast_models.py` (+3 tests): a full hand-calculated trace of the smoothing
+    recursion (`alpha=0.5`, 3 non-zero observations), the all-zero case, and the single-non-zero
+    case.
+  - `notebooks/p2_3_baseline_vs_statistical.ipynb`: added `croston` as a fourth model in the same
+    backtest (31,200 result rows, up from 23,400); section 2's markdown explains why it exists
+    and its disclosed bias.
+- **Concepts learned:** the difference between "more flexible model" and "better-suited model" —
+  sigmoid/KNN/Fourier would all add *more* estimated parameters than Holt-Winters (which already
+  loses to naive) on the same 13-17 training points, so they were unlikely to help for the same
+  structural reason, not because they're the wrong algorithm family in general. Croston instead
+  changes *what* is being smoothed (separating occurrence size from occurrence timing) rather
+  than adding parameters to a trend/season model — that is why it actually helped.
+- **Checks run and actual results:**
+  - `python -m pytest tests/test_forecast_models.py` → `9 passed` (6 pre-existing + 3 new); full
+    suite `python -m pytest` → `139 passed` (136 pre-existing + 3 new), no regressions.
+  - `jupyter nbconvert --to notebook --execute` run twice independently; diffed every cell's text
+    and image output → byte-identical.
+  - **Real result:** Croston **beat naive on every metric, overall and in every product family**
+    (overall MAE: croston 5.67 vs. naive 6.22 vs. holt 7.60 vs. holt_winters 7.81; overall R²:
+    croston 0.51 vs. naive 0.35 vs. holt −0.13 vs. holt_winters −0.18). By family, e.g. NUTRI MAE
+    10.76 (croston) vs. 11.64 (naive); PACK 1.74 vs. 2.25. Error is still higher on
+    `was_stocked_out` weeks for every model including croston (10.2 censored vs. 5.5 observed) —
+    consistent with P2.1, not a croston-specific weakness.
+- **Known limitations / decisions:** `alpha=0.1` is a fixed literature default, not tuned — tuning
+  it per SKU on this little data would reintroduce the same overfitting risk this method avoids.
+  Classic Croston's positive bias (not the SBA correction) is the number actually reported.
+  README's P2.3 section and known-limitations were updated to replace "naive wins" with
+  "croston wins" as the dataset's best-performing model so far.
+- **Next task:** P2.4 — translate the forecast into replenishment scenarios. Open question worth
+  carrying in: if croston is adopted as the forecasting method, does its flat (no-trend)
+  multi-week forecast change how lead time and safety stock should be set, compared to naive's
+  flat forecast?
+- **Question I can now answer without AI:** why a method that smooths occurrence size and
+  inter-occurrence interval separately can outperform a method that smooths the series directly,
+  specifically when the series is intermittent (many zeros) rather than continuously noisy.
