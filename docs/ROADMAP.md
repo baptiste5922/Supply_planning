@@ -131,12 +131,17 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   and the 2026-11-27/2026-11-28 session log entries).
 
 ### P2.4 — Translate forecast into planning scenarios
-- Status: TODO
+- Status: DONE (2026-11-29)
+- Deliverables: `src/supply_planning/forecasting/scenarios.py`,
+  `notebooks/p2_4_replenishment_scenarios.ipynb`
 - Acceptance criteria:
   - Forecasting and replenishment policy remain separate components.
   - Lead time, current stock and inbound supply are accounted for where data exists.
   - At least three scenarios are compared.
   - Assumptions are configurable.
+- Finding: order-quantity error vs. the oracle preserved P2.3's demand-forecast ranking
+  (croston 1.24 < naive 2.05 < holt 2.11 mean absolute units) at the one planning origin tested
+  (see README.md "P2.4 — Replenishment scenarios" and the 2026-11-29 session log entry).
 
 ### P2.5 — Integrate forecast outputs into reporting
 - Status: TODO

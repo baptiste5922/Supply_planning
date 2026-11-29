@@ -14,7 +14,7 @@ and digital transformation (the target role brief is in `docs/PROJECT_BRIEF.md`)
 | # | Project | Question it answers | Status |
 |---|---|---|---|
 | 1 | **Supply Planning Control Tower** | Where are demand, supply, capacity and inventory out of balance, and by when? | Data model, ingestion, KPIs and exceptions done ([Phase 1](#phase-1--supply-planning-control-tower) below). BI report blocked — see [Limitations](#known-limitations). |
-| 2 | **Demand Forecasting & Inventory Optimisation** | Would a forecast beat a simple baseline, and how would that change a replenishment decision? | EDA, experiment design, baseline and statistical model comparison done ([Phase 2](#phase-2--demand-forecasting--inventory-optimisation) below). Replenishment scenarios (P2.4+) not started. |
+| 2 | **Demand Forecasting & Inventory Optimisation** | Would a forecast beat a simple baseline, and how would that change a replenishment decision? | EDA, experiment design, model comparison and replenishment scenarios done ([Phase 2](#phase-2--demand-forecasting--inventory-optimisation) below). Reporting integration (P2.5+) not started. |
 | 3 | **ERP-to-APS Digital Transformation Simulator** | Can a business process be turned into traceable requirements, tests and a transparent planning simulation? | Not started. |
 
 Full task-by-task status lives in `docs/ROADMAP.md`.
@@ -154,6 +154,36 @@ not a model-specific weakness. Croston's own known limitation is disclosed in th
 hidden: the classic method is a *positively biased* estimator (Syntetos & Boylan, 2001); the
 bias-corrected variant (SBA) was not implemented, so this result is for the textbook method.
 
+### P2.4 — Replenishment scenarios
+
+`notebooks/p2_4_replenishment_scenarios.ipynb` answers the actual Phase 2 business question
+(`docs/PROJECT_BRIEF.md`): does a forecast change a replenishment decision, and by how much?
+P1.5's `planning/run.py` disclosed its own stand-in — "until Phase 2 produces a real forecast,
+every week of the 13-week horizon ... is read from `analytics.fct_demand_actual`", a perfect-
+information cheat. This notebook replaces it and compares four scenarios — **oracle** (the real
+future demand, an upper-bound reference point never knowable at a real forecast origin),
+**naive**, **holt**, and **croston** — feeding each one's demand into P1.5's **unmodified**
+`compute_projected_inventory`/`propose_purchase_order` (`src/supply_planning/forecasting/scenarios.py`).
+Forecasting and replenishment stay separate components: only the demand input changes between
+scenarios, lead time/MOQ/safety-stock policy are identical.
+
+**Result, reproduced identically across two independent re-executions:** the ranking from P2.3's
+demand-forecast error survives once lead time, MOQ and safety stock are applied — the metric
+that actually matters for a purchasing decision is **order-quantity error versus the oracle**,
+not demand error alone:
+
+| scenario | mean abs. order-quantity error vs. oracle |
+|---|---|
+| **croston** | **1.24** |
+| naive | 2.05 |
+| holt | 2.11 |
+
+114-118 of 120 proposed orders are infeasible in every scenario, including the oracle — this
+matches the already-known P1.5 limitation below (demand and inventory are generated
+independently in this fixture), not a new defect introduced by forecasting. Only one planning
+origin (the P2.2 fold with the most training history) was tested; this is a disclosed scope
+cut, not a claim the ranking holds at every origin.
+
 ## Getting started
 
 Tested on macOS with Python 3.14.3 and PostgreSQL installed via Homebrew.
@@ -203,13 +233,17 @@ jupyter nbconvert --to notebook --execute --output p2_1_demand_eda.ipynb noteboo
 # 10. (Optional) Re-run the P2.3 baseline-vs-statistical model comparison
 #     headlessly — also reproducible across independent runs
 jupyter nbconvert --to notebook --execute --output p2_3_baseline_vs_statistical.ipynb notebooks/p2_3_baseline_vs_statistical.ipynb
+
+# 11. (Optional) Re-run the P2.4 replenishment scenario comparison headlessly
+jupyter nbconvert --to notebook --execute --output p2_4_replenishment_scenarios.ipynb notebooks/p2_4_replenishment_scenarios.ipynb
 ```
 
-Expected result at step 5: `139 passed`. Steps 7 and 8 are the only steps that write to
+Expected result at step 5: `147 passed`. Steps 7 and 8 are the only steps that write to
 PostgreSQL; step 7 should report exactly 4 issues (see `data/sample/README.md` for exact keys),
 and step 8 should flag most SKUs as `infeasible_replenishment` — expected, per the limitation
 above, not an error. Step 9's expected findings are listed in [Phase 2](#p21--weekly-demand-eda)
-above; step 10's in [P2.3](#p23--baseline-vs-statistical-models).
+above; step 10's in [P2.3](#p23--baseline-vs-statistical-models); step 11's in
+[P2.4](#p24--replenishment-scenarios).
 
 ## Repository structure
 
@@ -258,7 +292,10 @@ above; step 10's in [P2.3](#p23--baseline-vs-statistical-models).
 - **Croston's method (P2.3) is the classic, positively-biased estimator** (Syntetos & Boylan,
   2001) — the bias-corrected variant (SBA) is not implemented, so its reported accuracy is for
   the textbook method, not a corrected one.
-- **Replenishment scenarios and ERP integration (P2.4+ and Phase 3) are not started.**
+- **Order-quantity error mirrors the P2.3 demand-forecast ranking (P2.4)**: croston 1.24 <
+  naive 2.05 < holt 2.11 mean absolute units vs. the oracle — a better demand forecast did
+  translate into a better purchasing decision here, but only one planning origin was tested.
+- **ERP integration (Phase 3) is not started.**
 
 ## License / provenance
 
