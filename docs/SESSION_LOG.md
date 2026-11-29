@@ -756,3 +756,78 @@ Append one entry after each meaningful working session. Keep entries concise and
 - **Question I can now answer without AI:** why a method that smooths occurrence size and
   inter-occurrence interval separately can outperform a method that smooths the series directly,
   specifically when the series is intermittent (many zeros) rather than continuously noisy.
+
+### 2026-11-29 — P2.4 Replenishment scenario comparison
+
+- **Goal:** replace P1.5's disclosed stand-in (`planning/run.py`: "until Phase 2 produces a
+  real forecast, every week of the 13-week horizon ... is read from `analytics.fct_demand_actual`")
+  with real P2.3 forecasts, and answer the actual Phase 2 business question
+  (`docs/PROJECT_BRIEF.md`): does a forecast change a replenishment decision, and by how much -
+  not just a demand number, as P2.3 already measured.
+- **Implemented:**
+  - `src/supply_planning/forecasting/scenarios.py`: `load_on_hand`/`load_confirmed_receipts`
+    (two small queries deliberately mirroring, not refactoring, `planning/run.py`'s own SQL -
+    P1.5's pipeline is already working and SQL-validated (`docs/POWER_BI_REPORT.md`); this
+    comparison does not need to risk it for a few lines of duplicated SQL); `average_trailing_demand`
+    (same ASM-03 safety-stock window as P1.5, computed from already-loaded data instead of a
+    third query); `build_scenario_demand` (oracle vs. forecast-fed demand per product);
+    `run_scenario`/`outcomes_to_frame` (calls P1.5's **unmodified**
+    `compute_projected_inventory`/`propose_purchase_order` - only `weekly_demand` differs per
+    scenario, keeping forecasting and replenishment separate components by construction, not
+    just by convention).
+  - **Real bug caught before it shipped, not by luck:** `build_scenario_demand`'s output dict
+    keys were initially `pandas.Timestamp` (inherited from `series_by_product`'s index type).
+    Verified directly (a throwaway `pd.Series.loc[date(...)]` call raised `KeyError`) that this
+    would have silently zeroed out every confirmed purchase-order receipt in the comparison -
+    `weekly_confirmed_receipts.get(week_start_date, 0)` in `projected_inventory.py` would never
+    match a `Timestamp` key against the plain `datetime.date` keys SQL returns, defaulting to 0
+    every time without raising. Fixed by converting `build_scenario_demand`'s *output* keys to
+    plain `date` while keeping the *lookup* keys into `series_by_product` as `Timestamp` (the
+    only type pandas' `DatetimeIndex.loc` actually accepts - also verified directly, not
+    assumed). `tests/test_forecast_scenarios.py` asserts the output key type explicitly so this
+    cannot regress silently.
+  - `tests/test_forecast_scenarios.py` (8 tests): oracle vs. forecast-fed demand construction,
+    the output-key-type regression test above, the trailing-average window, a full replay of
+    `test_planning.py`'s own P1.5 hand-calculated example (OH=100, SS=30, shortage of 45 units
+    at week 3) run through `run_scenario` instead of the raw functions directly - proof this
+    module calls P1.5's logic correctly, not a reimplementation of it: missing-on-hand-snapshot
+    skipping, and missing-lead-time flagged rather than raised (via a duck-typed stand-in for
+    `Assumptions` with an incomplete `lead_time_weeks`, since the real `Assumptions` dataclass
+    enforces completeness over all four families by construction and cannot represent this case).
+  - `notebooks/p2_4_replenishment_scenarios.ipynb`: reuses the P2.2 fold with the most training
+    history (17 weeks) as the planning origin - also the only choice that leaves exactly 13 real
+    future weeks to serve as the **oracle** scenario (never knowable at a real forecast origin;
+    kept only as an upper-bound reference). Compares oracle/naive/holt/croston on all 120
+    products: how many get a shortage/proposed order/infeasible order, and - the real point -
+    mean absolute **order-quantity error versus the oracle**, not demand error.
+- **Concepts learned:** why a `datetime.datetime`/`pandas.Timestamp` is never `==` a
+  `datetime.date` even on the same calendar day, and why that makes a wrong-type dictionary key
+  a silent-failure bug (`dict.get(key, default)` returns the default, no exception) rather than
+  a loud one - the kind of bug that needs an explicit regression test, not just a passing happy
+  path. Also: why "forecast error" and "decision error" are different questions, and why
+  checking whether a better forecast ranking survives through lead time/MOQ/safety stock is
+  itself a real, falsifiable test rather than an assumption.
+- **Checks run and actual results:**
+  - `python -m pytest tests/test_forecast_scenarios.py` → `8 passed`; full suite
+    `python -m pytest` → `147 passed` (139 pre-existing + 8 new), no regressions.
+  - `jupyter nbconvert --to notebook --execute` run twice independently; diffed every cell's
+    output between runs → byte-identical.
+  - **Real result:** at the chosen origin (2026-06-22), all 120 products had an on-hand
+    snapshot. 114-118 of 120 proposed orders were infeasible **in every scenario including
+    oracle** - matching the already-known P1.5/README limitation (demand and inventory are
+    generated independently in this fixture), confirming this is a pre-existing data-generation
+    property, not something forecasting introduced. Mean absolute order-quantity error vs. the
+    oracle: **croston 1.24, naive 2.05, holt 2.11** - the same ranking P2.3 found for demand-
+    forecast error survived being passed through lead time, MOQ and safety stock.
+- **Known limitations / decisions:** only one planning origin was tested (the fixture's last
+  P2.2 fold) - a disclosed scope cut, not a claim the ranking holds at every origin in this
+  fixture or in general. The infeasible-order rate is a known, pre-existing limitation of the
+  synthetic data generator (P1.3), not re-investigated here. Nothing was written to
+  `analytics.fct_projected_inventory` - this is a notebook-level comparison, not a change to
+  P1.5's persisted pipeline.
+- **Next task:** P2.5 — integrate forecast outputs into reporting (actuals, forecasts and
+  errors distinguishable; dashboard metrics reconcile to saved evaluation results).
+- **Question I can now answer without AI:** why a `Timestamp`-vs-`date` key mismatch fails
+  silently instead of raising, and why that specific failure mode (a wrong dictionary key
+  defaulting instead of erroring) is dangerous enough to deserve its own named regression test
+  rather than being caught "by inspection."
