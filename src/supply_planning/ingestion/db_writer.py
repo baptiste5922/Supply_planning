@@ -15,6 +15,15 @@ from typing import Any
 from sqlalchemy import Engine, MetaData, Table
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+# Postgres' wire protocol caps a single statement at 65535 bound parameters
+# (`OperationalError: number of parameters must be between 0 and 65535`).
+# P1.4/P1.5's own row counts never came close, so this never mattered until
+# P2.5's backtest table (31,200 rows x 10 columns). Batching by row count
+# keeps every caller - old and new - safely under that limit regardless of
+# column count, rather than requiring each caller to compute its own chunk
+# size.
+_MAX_ROWS_PER_STATEMENT = 1000
+
 
 def upsert_rows(
     engine: Engine,
@@ -30,14 +39,15 @@ def upsert_rows(
     metadata = MetaData()
     table = Table(table_name, metadata, autoload_with=engine, schema=schema)
 
-    insert_stmt = pg_insert(table).values(rows)
-    update_columns = {
-        column.name: insert_stmt.excluded[column.name]
-        for column in table.columns
-        if column.name not in primary_key
-    }
-    stmt = insert_stmt.on_conflict_do_update(index_elements=list(primary_key), set_=update_columns)
-
     with engine.begin() as conn:
-        conn.execute(stmt)
+        for start in range(0, len(rows), _MAX_ROWS_PER_STATEMENT):
+            batch = rows[start : start + _MAX_ROWS_PER_STATEMENT]
+            insert_stmt = pg_insert(table).values(batch)
+            update_columns = {
+                column.name: insert_stmt.excluded[column.name]
+                for column in table.columns
+                if column.name not in primary_key
+            }
+            stmt = insert_stmt.on_conflict_do_update(index_elements=list(primary_key), set_=update_columns)
+            conn.execute(stmt)
     return len(rows)

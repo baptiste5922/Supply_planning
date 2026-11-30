@@ -831,3 +831,127 @@ Append one entry after each meaningful working session. Keep entries concise and
   silently instead of raising, and why that specific failure mode (a wrong dictionary key
   defaulting instead of erroring) is dangerous enough to deserve its own named regression test
   rather than being caught "by inspection."
+
+### 2026-11-29 — P2.5 Streamlit reporting dashboard
+
+- **Goal:** make the P2.3/P2.4 evaluation results persistent and build a reporting dashboard
+  over them (user-requested: Streamlit, not Power BI, still blocked per
+  `docs/POWER_BI_REPORT.md` §4.1), satisfying the roadmap's actual wording - "dashboard metrics
+  reconcile to **saved** evaluation results" - which the notebooks alone could not satisfy,
+  since nothing before this task was persisted anywhere.
+- **Implemented:**
+  - **User-confirmed architecture decision:** persist to two new PostgreSQL tables
+    (`sql/007_forecast_evaluation.sql`: `analytics.fct_forecast_backtest`,
+    `analytics.fct_replenishment_scenario`) rather than committed CSV files - consistent with
+    `docs/ARCHITECTURE.md`'s "PostgreSQL as the analytical database," at the cost of the
+    dashboard needing a live dev-DB connection to run (the CSV alternative would not have).
+  - `src/supply_planning/forecasting/persistence.py`: `save_backtest_results`/
+    `save_scenario_outcomes` (upsert via the existing `ingestion/db_writer.upsert_rows`) and
+    `load_backtest_results`/`load_scenario_outcomes`. Row-shaping kept in separate, pure,
+    unit-tested functions (`_backtest_rows`, `_scenario_rows`) from the DB-touching `save_*`
+    wrappers - the same split already used in `ingestion/`/`planning/`.
+  - **Real bug caught by actually running it, not assumed away:** `upsert_rows` built one SQL
+    statement for *all* rows at once; the P2.3 backtest table (31,200 rows x 10 columns ≈
+    312,000 bound parameters) exceeded Postgres' 65,535-parameter-per-statement wire-protocol
+    limit (`OperationalError: number of parameters must be between 0 and 65535`). Fixed by
+    batching `upsert_rows` itself (1,000 rows per statement) - a generic fix benefiting every
+    existing caller (P1.4/P1.5), not a P2.5-specific workaround, since none of their row counts
+    had ever been large enough to hit this limit before.
+  - **Second real bug caught the same way:** `load_backtest_results`'s raw SQL columns
+    (`actual_units`/`forecast_units`, matching the schema's `demand_units`-style naming
+    convention) did not match the `actual`/`forecast` names `metrics.summarize_errors` expects
+    from `evaluate.run_backtest`'s in-memory output - calling the exact same metrics function
+    on saved vs. live results would otherwise behave differently, defeating the point of
+    "reconciling to saved results." Fixed by renaming at load time; caught by actually running
+    the dashboard's own computations end-to-end against the real database, not by reasoning
+    about the schema in the abstract.
+  - `src/supply_planning/forecasting/reporting.py`: `scenario_summary`,
+    `order_quantity_error_vs_oracle` - extracted from the P2.4 notebook's inline code so the
+    notebook and the dashboard call the identical function instead of two independent
+    implementations of the same aggregation that could silently drift apart.
+  - `notebooks/p2_3_baseline_vs_statistical.ipynb` / `p2_4_replenishment_scenarios.ipynb`:
+    added a final persistence cell each (idempotent upsert); P2.4 refactored to call
+    `reporting.py` instead of its own inline aggregation.
+  - `dashboard/app.py` (Streamlit): two tabs - model comparison (overall/by-family error from
+    `fct_forecast_backtest`, an actual-vs-forecast line chart for any selected fold/product) and
+    replenishment scenarios (order/feasibility counts, order-quantity error vs. oracle, error by
+    family from `fct_replenishment_scenario`). A "Known limitations" panel is open by default.
+  - `tests/test_forecast_persistence.py` (4), `test_forecast_reporting.py` (2): the row-shaping
+    date/NaN conversions, and both reporting aggregations against a hand-built outcomes table.
+- **Concepts learned:** why a bulk multi-row INSERT has a hard parameter-count ceiling
+  independent of row size, and why that ceiling only ever shows up once row counts get large
+  enough - the kind of bug that passes every small-fixture test and only appears in production
+  volume; why persisting the *same* column names a function already expects matters more than
+  persisting "correct" or "descriptive" names, when the point of persisting is for that same
+  function to behave identically on live and saved data.
+- **Checks run and actual results:**
+  - `python -m pytest` → `153 passed` (147 pre-existing + 6 new), no regressions.
+  - Both notebooks re-executed against the real dev database after each fix; confirmed
+    `analytics.fct_forecast_backtest` holds exactly 31,200 rows (4 models) and
+    `analytics.fct_replenishment_scenario` exactly 480 rows (4 scenarios) - the same row counts
+    the in-memory `results`/`outcomes` frames already had.
+  - P2.4's notebook re-executed and diffed against its pre-refactor run after switching to
+    `reporting.py` - byte-identical except row *order* in two printed tables (alphabetical vs.
+    the hard-coded `["naive","holt","croston"]` list), confirming the refactor changed no numbers.
+  - Ran the dashboard's own data-loading and aggregation code directly (outside Streamlit) end
+    to end against the live database: every number matches the P2.3/P2.4 notebooks exactly (MAE
+    croston 5.67/naive 6.22/holt 7.60/holt_winters 7.81; order-quantity error croston
+    1.24/naive 2.05/holt 2.11).
+  - **Not verified in this session:** the Streamlit UI's actual rendered page in a browser - the
+    Chrome extension was not connected (`tabs_context_mcp` returned "Browser extension is not
+    connected" on repeated attempts). The server was confirmed to start and respond `200` on
+    `http://localhost:8501`, left running in the background. **Confirmed visually by the user
+    the next session** (2026-11-30): both tabs, tables and the actual-vs-forecast chart render
+    correctly.
+- **Known limitations / decisions:** the dashboard requires a live PostgreSQL connection to run
+  (the user's own architecture choice, over a CSV alternative that would not have needed one).
+  P2.4's per-SKU weekly inventory-trajectory chart was not ported into the dashboard - a
+  disclosed scope cut, not an oversight; the dashboard shows scenario-level outcomes, not that
+  level of per-week detail.
+- **Next task:** at the time, P2.6 — publish and explain the Phase 2 milestone. Superseded the
+  next session by a new P2.6 (see below) after user feedback on model accuracy.
+- **Question I can now answer without AI:** why Postgres' bound-parameter limit is a function of
+  rows × columns, not rows alone, and why a fix to a shared low-level writer (`upsert_rows`)
+  that benefits every existing caller is preferable to a one-off workaround scoped only to the
+  table that happened to trigger the bug first.
+
+### 2026-11-30 — Decision: extend demand history to ~4 years
+
+- **Goal:** none yet implemented - this entry records the decision-making that led to a new
+  roadmap task, triggered by the user looking at the P2.5 dashboard and judging the forecast
+  "not accurate enough," then asking whether polynomial regression would help.
+- **Discussion, not yet code:**
+  - **Polynomial regression was explained, not implemented, as a likely worse choice**: with
+    13-17 training points per fold, a degree-*d* polynomial has *d+1* parameters to estimate -
+    more than Holt (which already loses to naive) - and critically, forecasting 13 weeks ahead
+    is pure *extrapolation* beyond the fitted range, where polynomials of degree ≥ 2 are known
+    to diverge (Runge's phenomenon), unlike exponential smoothing's damped extrapolation. Offered
+    to implement and test it empirically (same pattern as Croston) rather than decide by
+    argument alone; the user moved to a different, more structural question instead.
+  - **User-proposed root-cause fix:** extend the dataset to ~4 years, directly addressing the
+    gap `docs/FORECAST_EXPERIMENT.md` §3 already disclosed - `docs/BUSINESS_RULES.md`'s `ASM-10`
+    originally assumed ~3 years "enough to estimate seasonality," but P1.3's generator only ever
+    produced 30 weeks. More history would also finally make Holt-Winters' annual
+    `seasonal_periods=52` testable, instead of the `=4` illustrative stand-in used since P2.3.
+  - **Scope choice offered and confirmed by the user:** demand history only, not a full fixture
+    regeneration (rejected: regenerating inventory/capacity/purchase-orders over the same
+    extended window too - more consistent for P2.4, but re-opens P1.4/P1.5's already-validated,
+    already-reconciled numbers for no reason tied to the actual forecasting question).
+  - **Mechanism confirmed by reading the generator code, not assumed:** `generate_demand` is
+    already a pure function of an arbitrary week list - no code change needed there. The real
+    risk is that `random.Random(seed)` is consumed in `product x week` order, so simply passing
+    a longer week list to one `generate_demand` call would silently change the random draws for
+    the *existing*, already-shipped 2026-03-02→2026-09-21 weeks too - corrupting P1.5/P1.6/P1.7's
+    reconciled numbers. The plan instead prepends a second, independent `generate_demand` call
+    over only the new, earlier weeks, concatenated with the existing (untouched) rows - never
+    regenerating what is already committed and validated.
+- **Next task:** P2.6 — implement the above: generate ~178 new weeks of demand history
+  (2026-03-02 minus ~4 years), verify the existing weeks are byte-identical after ingestion,
+  then re-run P2.1 through P2.5 on the combined history and report whatever the real numbers
+  turn out to be - including testing the user's polynomial-regression question properly once
+  there is enough history for it to be a fair comparison.
+- **Question I can now answer without AI:** why calling the same generator function with a
+  longer input list can silently change outputs for inputs that were already in the shorter
+  list, when the function consumes a single seeded random stream in a fixed iteration order -
+  and why that specific risk, not the business logic, is what dictated the "prepend, never
+  regenerate" implementation choice.

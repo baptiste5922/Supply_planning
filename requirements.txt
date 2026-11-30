@@ -30,3 +30,9 @@ nbconvert==7.17.2
 # naive baseline. No other new modelling dependency is needed - naive
 # itself is plain pandas/numpy.
 statsmodels==0.14.5
+
+# Phase 2 reporting dashboard (P2.5): Power BI is still blocked on this
+# platform (docs/POWER_BI_REPORT.md §4.1 - no Windows, no work/school
+# Microsoft account), so Streamlit stands in as a locally-run reporting UI
+# over the same `analytics` tables Power BI would have queried.
+streamlit==1.67.0
