@@ -144,13 +144,35 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   (see README.md "P2.4 — Replenishment scenarios" and the 2026-11-29 session log entry).
 
 ### P2.5 — Integrate forecast outputs into reporting
-- Status: TODO
+- Status: DONE (2026-11-29)
+- Deliverables: `sql/007_forecast_evaluation.sql`,
+  `src/supply_planning/forecasting/{persistence,reporting}.py`, `dashboard/app.py`
 - Acceptance criteria:
   - Actuals, forecasts and errors are distinguishable.
   - Dashboard metrics reconcile to saved evaluation results.
   - Limitations are visible.
+- Note: verified two ways — the computations directly against the live database (every number
+  matches the P2.3/P2.4 notebooks exactly), and the rendered UI confirmed visually by the user.
+  Separately, user feedback on the actual-vs-forecast chart ("the model isn't accurate enough")
+  led to a decision to extend the demand history to ~4 years — tracked as a new task below.
 
-### P2.6 — Publish and explain milestone
+### P2.6 — Extend demand history to ~4 years and re-validate forecasting
+- Status: TODO
+- Deliverables: new synthetic demand-history weeks prepended before 2026-03-02 (same 120
+  products, same `generate_demand` logic, no change to the generator itself), ingested
+  additively into `analytics.fct_demand_actual`; P2.1-P2.5 re-run on the richer history.
+- Acceptance criteria:
+  - The existing 2026-03-02→2026-09-21 demand rows are byte-identical after this change - no
+    regression to already-validated P1.5/P1.6/P1.7 numbers.
+  - `inventory_snapshot`, `purchase_order_line` and `capacity` are untouched (user-scoped
+    decision: demand history only, not a full fixture regeneration).
+  - A real annual seasonal period becomes testable (Holt-Winters `seasonal_periods=52`), and
+    the P2.3 model comparison (including the user's polynomial-regression question) is re-run
+    and reported honestly, whatever the result.
+  - Every number this produces is a disclosed, verified finding - not assumed better just
+    because there is more data.
+
+### P2.7 — Publish and explain milestone
 - Status: TODO
 - Acceptance criteria:
   - README documents validation design and baseline comparison.

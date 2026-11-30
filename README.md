@@ -14,7 +14,7 @@ and digital transformation (the target role brief is in `docs/PROJECT_BRIEF.md`)
 | # | Project | Question it answers | Status |
 |---|---|---|---|
 | 1 | **Supply Planning Control Tower** | Where are demand, supply, capacity and inventory out of balance, and by when? | Data model, ingestion, KPIs and exceptions done ([Phase 1](#phase-1--supply-planning-control-tower) below). BI report blocked — see [Limitations](#known-limitations). |
-| 2 | **Demand Forecasting & Inventory Optimisation** | Would a forecast beat a simple baseline, and how would that change a replenishment decision? | EDA, experiment design, model comparison and replenishment scenarios done ([Phase 2](#phase-2--demand-forecasting--inventory-optimisation) below). Reporting integration (P2.5+) not started. |
+| 2 | **Demand Forecasting & Inventory Optimisation** | Would a forecast beat a simple baseline, and how would that change a replenishment decision? | EDA, experiment design, model comparison, replenishment scenarios and a Streamlit reporting dashboard done ([Phase 2](#phase-2--demand-forecasting--inventory-optimisation) below). |
 | 3 | **ERP-to-APS Digital Transformation Simulator** | Can a business process be turned into traceable requirements, tests and a transparent planning simulation? | Not started. |
 
 Full task-by-task status lives in `docs/ROADMAP.md`.
@@ -184,6 +184,25 @@ independently in this fixture), not a new defect introduced by forecasting. Only
 origin (the P2.2 fold with the most training history) was tested; this is a disclosed scope
 cut, not a claim the ranking holds at every origin.
 
+### P2.5 — Reporting dashboard
+
+`dashboard/app.py` (Streamlit) stands in for Power BI, still blocked on this platform
+(`docs/POWER_BI_REPORT.md` §4.1). Every number on the dashboard is read from
+`analytics.fct_forecast_backtest` and `analytics.fct_replenishment_scenario`
+(`sql/007_forecast_evaluation.sql`) — the exact rows the P2.3/P2.4 notebooks wrote
+(`src/supply_planning/forecasting/persistence.py`), not a live recomputation. Two tabs: model
+comparison (overall/by-family error, actual-vs-forecast chart for any product/fold) and
+replenishment scenarios (order counts, feasibility, order-quantity error vs. the oracle). A
+"Known limitations" panel (synthetic data, the 30-week history gap, Holt-Winters' assumption,
+Croston's bias, the single planning origin tested) is open by default, not buried in a
+collapsed footnote.
+
+Run it with `streamlit run dashboard/app.py` (step 12 below). Verified two ways: the underlying
+computations were checked directly against the saved tables (every number matches the P2.3/P2.4
+notebooks exactly — MAE: croston 5.67, naive 6.22, holt 7.60, holt_winters 7.81; order-quantity
+error: croston 1.24, naive 2.05, holt 2.11), and the rendered page itself was confirmed visually
+by the user (both tabs, tables and the actual-vs-forecast chart display correctly).
+
 ## Getting started
 
 Tested on macOS with Python 3.14.3 and PostgreSQL installed via Homebrew.
@@ -236,14 +255,20 @@ jupyter nbconvert --to notebook --execute --output p2_3_baseline_vs_statistical.
 
 # 11. (Optional) Re-run the P2.4 replenishment scenario comparison headlessly
 jupyter nbconvert --to notebook --execute --output p2_4_replenishment_scenarios.ipynb notebooks/p2_4_replenishment_scenarios.ipynb
+
+# 12. (Optional) Launch the P2.5 Streamlit dashboard — reads the tables steps
+#     10 and 11 just wrote to (analytics.fct_forecast_backtest,
+#     analytics.fct_replenishment_scenario)
+streamlit run dashboard/app.py
 ```
 
-Expected result at step 5: `147 passed`. Steps 7 and 8 are the only steps that write to
+Expected result at step 5: `153 passed`. Steps 7 and 8 are the only steps that write to
 PostgreSQL; step 7 should report exactly 4 issues (see `data/sample/README.md` for exact keys),
 and step 8 should flag most SKUs as `infeasible_replenishment` — expected, per the limitation
 above, not an error. Step 9's expected findings are listed in [Phase 2](#p21--weekly-demand-eda)
 above; step 10's in [P2.3](#p23--baseline-vs-statistical-models); step 11's in
-[P2.4](#p24--replenishment-scenarios).
+[P2.4](#p24--replenishment-scenarios). Step 12 needs steps 10 and 11 to have run at least once
+(it reads their saved output, never recomputes live).
 
 ## Repository structure
 
@@ -255,6 +280,7 @@ above; step 10's in [P2.3](#p23--baseline-vs-statistical-models); step 11's in
 ├── src/supply_planning/       # Generator, ingestion, planning-calculation, EDA and forecasting packages
 ├── scripts/                   # CLI entry points (generate / ingest / plan)
 ├── notebooks/                  # EDA notebooks (reproducible: calls only reusable src/ functions)
+├── dashboard/                   # P2.5 Streamlit app — reads saved analytics tables, no live recompute
 ├── data/sample/                # Small, committed, deterministic fixture with documented edge cases
 └── tests/                     # pytest suite — determinism, ingestion, planning and EDA checks
 ```
@@ -265,7 +291,9 @@ above; step 10's in [P2.3](#p23--baseline-vs-statistical-models); step 11's in
   written and SQL-validated (`docs/POWER_BI_REPORT.md`), but the `.pbix` itself does not exist:
   Power BI Desktop requires Windows (unavailable here), and the Power BI Service alternative
   requires a work/school Microsoft account, which this project doesn't have. Both blockers are
-  environmental, not design gaps — see `docs/POWER_BI_REPORT.md` §4.1.
+  environmental, not design gaps — see `docs/POWER_BI_REPORT.md` §4.1. The P2.5 Streamlit
+  dashboard covers Phase 2's reporting need in the meantime; Phase 1's Power BI report remains
+  unbuilt.
 - **117 of 120 sample SKUs show a projected shortage.** This sample's demand and inventory are
   generated independently of each other, not as one consistent supply/demand simulation — a
   deliberate scope cut for a small fixture, documented in `data/sample/README.md`.
@@ -273,9 +301,11 @@ above; step 10's in [P2.3](#p23--baseline-vs-statistical-models); step 11's in
   never in money — any "where do we tie up cash" question can only be answered in units.
 - **The 95%/98% service-level target (`ASM-08`) is a registered assumption, never wired into a
   calculation.** Weeks-of-cover numbers exist; a concrete target to compare them against does not.
-- **Replenishment suggestions are computed but not persisted** to any table — `replenishment.py`
-  returns a suggested order quantity/date, but P1.5's acceptance criteria only required the logic
-  and its tests, not a stored output.
+- **P1.5's own replenishment suggestions are computed but not persisted** to any table —
+  `replenishment.py` returns a suggested order quantity/date, but P1.5's acceptance criteria
+  only required the logic and its tests, not a stored output. (P2.4's scenario-based proposed
+  quantities are persisted, in `analytics.fct_replenishment_scenario` — a different, later
+  table, not a retrofit of P1.5's own pipeline.)
 - **Collection end-of-life is not modelled (closed in P2.1).** The sample dataset gives every SKU
   a full 30-week history; there is no real launch/discontinuation case to validate a rule against
   yet. Revisit only if a later task needs one — that means extending the P1.3 generator first.
