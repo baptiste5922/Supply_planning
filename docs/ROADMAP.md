@@ -101,11 +101,15 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
 ## Phase 2 — Demand Forecasting & Inventory Optimisation (30–45 hours)
 
 ### P2.1 — Build weekly demand dataset and perform EDA
-- Status: DONE (2026-11-25)
+- Status: DONE (2026-11-25); re-run on the P2.6-extended history (2026-11-30)
 - Acceptance criteria:
   - Duplicates, missing periods, zero sales and outliers are investigated.
   - Product lifecycle and stockout-censored sales limitations are considered.
   - EDA notebook is reproducible; reusable functions live in `src/`.
+- Re-run finding (P2.6, 208 weeks vs. the original 30): 2 missing SKU-weeks, 8 zero-demand
+  runs (up from 1, 6 incidental), 4.0% censored (was 4.2%), 0.3% IQR-flagged (was 0.7%, more
+  stable on longer series) - see README.md "P2.1 — Weekly demand EDA" and the 2026-11-30
+  session log entry.
 
 ### P2.2 — Define forecast experiment
 - Status: DONE (2026-11-26)
@@ -125,10 +129,16 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   - MAE/RMSE are calculated at documented grains.
   - MAPE is used only with caveats if relevant.
   - Model performance is reported by relevant segments where feasible.
-- Finding: the naive baseline beat both Holt and Holt-Winters on every metric on this fixture;
-  Croston's method (added 2026-11-28), built specifically for intermittent demand, beat naive in
-  turn on every metric and every family (see README.md "P2.3 — Baseline vs. statistical models"
-  and the 2026-11-27/2026-11-28 session log entries).
+- Finding (original, 30-week fixture): the naive baseline beat both Holt and Holt-Winters on
+  every metric; Croston's method (added 2026-11-28), built specifically for intermittent
+  demand, beat naive in turn on every metric and every family.
+- Re-run finding (P2.6, 208-week fixture, 8 redesigned non-overlapping folds, 2026-11-30):
+  `holt_winters_52` (a real annual seasonal period, finally testable) is the clear best model
+  (MAE 2.67, R² 0.84); `seasonal_naive` (also newly computable) is second-best with no fitting
+  at all. The user's polynomial-regression question was tested empirically - it did not
+  diverge as predicted on this data, but still loses to both seasonal-aware models. See
+  README.md "P2.3 — Baseline vs. statistical models" and the 2026-11-27/28/30 session log
+  entries.
 
 ### P2.4 — Translate forecast into planning scenarios
 - Status: DONE (2026-11-29)
@@ -139,9 +149,14 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   - Lead time, current stock and inbound supply are accounted for where data exists.
   - At least three scenarios are compared.
   - Assumptions are configurable.
-- Finding: order-quantity error vs. the oracle preserved P2.3's demand-forecast ranking
-  (croston 1.24 < naive 2.05 < holt 2.11 mean absolute units) at the one planning origin tested
-  (see README.md "P2.4 — Replenishment scenarios" and the 2026-11-29 session log entry).
+- Finding (original, 30-week fixture): order-quantity error vs. the oracle preserved P2.3's
+  demand-forecast ranking (croston 1.24 < naive 2.05 < holt 2.11 mean absolute units) at the one
+  planning origin tested.
+- Re-run finding (P2.6, 208-week fixture, scenario set updated to oracle/naive/seasonal_naive/
+  holt_winters_52/croston, same origin 2026-06-22 now with 195 training weeks, 2026-12-01): the
+  P2.3 ranking survives at the replenishment-decision layer by a much wider margin -
+  holt_winters_52 0.59 < seasonal_naive 0.68 < croston 1.02 < naive 2.05 mean absolute units. See
+  README.md "P2.4 — Replenishment scenarios" and the 2026-11-29/2026-12-01 session log entries.
 
 ### P2.5 — Integrate forecast outputs into reporting
 - Status: DONE (2026-11-29)
@@ -155,9 +170,19 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   matches the P2.3/P2.4 notebooks exactly), and the rendered UI confirmed visually by the user.
   Separately, user feedback on the actual-vs-forecast chart ("the model isn't accurate enough")
   led to a decision to extend the demand history to ~4 years — tracked as a new task below.
+- Re-run note (P2.6, 2026-12-01): dashboard code updated for the new model/scenario names;
+  re-verified by calling the exact functions the page uses against the live database — numbers
+  match the refreshed P2.3/P2.4 notebooks exactly. The rendered page itself was **not**
+  re-confirmed visually this session (Chrome extension unavailable, same blocker class as
+  P1.6) — pending visual confirmation next session, same precedent as the original P2.5 entry.
 
 ### P2.6 — Extend demand history to ~4 years and re-validate forecasting
-- Status: TODO
+- Status: DONE (2026-12-01) — history generated/ingested and verified byte-identical; P2.1-P2.5
+  all re-run and reproduced identically across two independent executions each. One item remains
+  only partially verified: the dashboard's rendered page was checked by computation (matches the
+  saved tables exactly) but not re-confirmed visually in a browser this session — a Chrome
+  extension connectivity gap, not a code or data defect; flagged for visual confirmation next
+  session, same pattern already used once for the original P2.5 build.
 - Deliverables: new synthetic demand-history weeks prepended before 2026-03-02 (same 120
   products, same `generate_demand` logic, no change to the generator itself), ingested
   additively into `analytics.fct_demand_actual`; P2.1-P2.5 re-run on the richer history.
@@ -172,7 +197,56 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   - Every number this produces is a disclosed, verified finding - not assumed better just
     because there is more data.
 
-### P2.7 — Publish and explain milestone
+### P2.7 — Correct stockout-censored demand before model fitting
+- Status: DONE (2026-12-01)
+- Deliverables: `src/supply_planning/forecasting/censoring.py`
+  (`reconstruct_censored_weeks`, `find_censored_weeks_without_comparator`); `evaluate.run_backtest`
+  and `scenarios.build_scenario_demand` both corrected (never the oracle scenario, never the
+  evaluation target); `tests/test_forecast_censoring.py` (7 tests) plus 1 integration test in
+  `tests/test_forecast_scenarios.py`.
+- Trigger: user feedback that P2.6's re-run errors were "still huge." Investigation (not
+  assumption) found the real driver before writing any code: the `was_stocked_out` segment of the
+  P2.6 backtest had R² = −1.34 (worse than predicting the mean) because every model was being fit
+  on raw, possibly-understated censored demand - a known gap disclosed since P2.2 but never
+  corrected.
+- Acceptance criteria:
+  - Method confirmed with the user before implementing (median of other, non-censored years at
+    the same ISO week, computed only within a fold's own training window - no future information
+    can leak into an earlier fold).
+  - The disclosed fallback (raw value kept when no comparator exists) is empirically justified,
+    not assumed rare: measured at 56 of 5,757 (~1%) censored training-week occurrences across the
+    real 8-fold backtest before committing to the design.
+  - Oracle (P2.4) and the evaluation target (`actual`, P2.3) are never corrected - only a model's
+    training input.
+  - Every number re-run after the change is reported honestly, including where it got worse.
+- Finding (real, not assumed): overall accuracy improved modestly (`holt_winters_52` MAE 2.67→2.59,
+  R² 0.84→0.852) and the P2.4 replenishment decision improved dramatically (mean abs. order-qty
+  error vs. oracle 0.59→**0.10**, seasonal_naive 0.68→0.17) - but the censored-week *segment itself*
+  got measurably **worse** (R² −1.34→−1.48, MAE 6.64→6.89): a model trained to predict true demand
+  instead of censored demand now disagrees more, not less, with the still-artificially-low recorded
+  actual it is scored against on exactly those weeks. PACK family (R² 0.26→0.27) and the
+  negative-R² SKU count (24→25) were essentially unaffected - confirming those were never a
+  censoring problem to begin with, see P2.8. See README.md "P2.7 — Stockout-censoring correction"
+  and the 2026-12-01 session log entry.
+
+### P2.8 — Per-product model selection ("champion" per SKU)
+- Status: TODO
+- Trigger: user's follow-up question after P2.7 - given P2.3 already shows per-SKU performance
+  varies a lot (24-25 of 120 products have negative R² even for the best overall model,
+  concentrated in PACK and a few erratic SKUs), would choosing a different model per product do
+  better than forcing one global model on all 120?
+- Open design question to resolve before implementing: selecting each product's best model using
+  the same folds that also judge the final result is a leakage risk of a different kind than
+  P2.2-P2.7's (selection leakage, not temporal leakage) - needs a nested or held-out-fold scheme,
+  not just "pick whichever model had the lowest backtest MAE."
+- Acceptance criteria (draft, to confirm with the user before implementing):
+  - The selection method and its own validation split are decided and disclosed before any code.
+  - Compared honestly against always using the single best global model (`holt_winters_52`), not
+    assumed better by construction.
+  - PACK family and the other negative-R² SKUs are the specific test of whether this helps -
+    P2.7 already showed their problem is not stockout censoring.
+
+### P2.9 — Publish and explain milestone
 - Status: TODO
 - Acceptance criteria:
   - README documents validation design and baseline comparison.

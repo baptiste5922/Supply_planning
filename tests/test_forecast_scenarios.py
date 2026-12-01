@@ -27,10 +27,16 @@ def _series(values: list[float]) -> pd.Series:
 # --- build_scenario_demand ---------------------------------------------------
 
 
+def _never_stocked_out() -> pd.Series:
+    return pd.Series([False] * len(_WEEKS), index=_WEEKS)
+
+
 def test_build_scenario_demand_oracle_uses_actual_recorded_values():
     values = list(range(len(_WEEKS)))
     series_by_product = {"P1": _series(values)}
-    demand = build_scenario_demand(series_by_product, _TRAIN_WEEKS, _TEST_WEEKS, forecast_fn=None)
+    demand = build_scenario_demand(
+        series_by_product, _TRAIN_WEEKS, _TEST_WEEKS, forecast_fn=None, stocked_out_by_product={}
+    )
     expected = {week.date(): int(values[_WEEKS.get_loc(week)]) for week in _TEST_WEEKS}
     assert demand["P1"] == expected
 
@@ -41,7 +47,9 @@ def test_build_scenario_demand_output_keys_are_plain_date_not_timestamp():
     # on the same calendar day - a Timestamp key here would silently look
     # like a missing week downstream instead of raising.
     series_by_product = {"P1": _series(list(range(len(_WEEKS))))}
-    demand = build_scenario_demand(series_by_product, _TRAIN_WEEKS, _TEST_WEEKS, forecast_fn=None)
+    demand = build_scenario_demand(
+        series_by_product, _TRAIN_WEEKS, _TEST_WEEKS, forecast_fn=None, stocked_out_by_product={}
+    )
     assert all(type(key) is date for key in demand["P1"])
 
 
@@ -52,9 +60,45 @@ def test_build_scenario_demand_with_forecast_rounds_and_clips_negative():
         return np.array([-1.4, 0.4, 2.6])
 
     demand = build_scenario_demand(
-        series_by_product, _TRAIN_WEEKS, _TEST_WEEKS[:3], forecast_fn=fake_forecast
+        series_by_product,
+        _TRAIN_WEEKS,
+        _TEST_WEEKS[:3],
+        forecast_fn=fake_forecast,
+        stocked_out_by_product={"P1": _never_stocked_out()},
     )
     assert list(demand["P1"].values()) == [0, 0, 3]
+
+
+def test_build_scenario_demand_corrects_censored_training_weeks_before_fitting():
+    # P2.7: a censored training week must reach forecast_fn already
+    # corrected - never the oracle branch, only a real forecasting model.
+    # Uses its own 3-year weekly index (unlike the module-level _WEEKS,
+    # which spans too few consecutive weeks to ever repeat an ISO week) so
+    # the censored week has a real same-ISO-week comparator to be corrected
+    # from: 2021-01-04, 2022-01-03 and 2023-01-02 are all ISO week 1.
+    train_weeks = [pd.Timestamp(d) for d in ["2021-01-04", "2022-01-03", "2023-01-02"]]
+    test_weeks = [pd.Timestamp("2023-01-09")]
+    series = pd.Series([1.0, 5.0, 5.0, 0.0], index=train_weeks + test_weeks)
+    was_stocked_out = pd.Series([True, False, False, False], index=train_weeks + test_weeks)
+    series_by_product = {"P1": series}
+
+    seen_train = {}
+
+    def capturing_forecast(train, horizon):
+        seen_train["train"] = train
+        return np.array([0.0] * horizon)
+
+    build_scenario_demand(
+        series_by_product,
+        train_weeks,
+        test_weeks,
+        forecast_fn=capturing_forecast,
+        stocked_out_by_product={"P1": was_stocked_out},
+    )
+    # the censored 2021-01-04 week (recorded as 1.0) is replaced by the
+    # median of the other, non-censored ISO-week-1 training weeks (5.0,
+    # 5.0) before the fake model ever sees it.
+    assert seen_train["train"].loc[train_weeks[0]] == 5.0
 
 
 # --- average_trailing_demand --------------------------------------------------

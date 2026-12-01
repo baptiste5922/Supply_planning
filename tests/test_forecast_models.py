@@ -8,6 +8,8 @@ from supply_planning.forecasting.models import (
     holt_forecast,
     holt_winters_forecast,
     naive_forecast,
+    polynomial_forecast,
+    seasonal_naive_forecast,
 )
 
 
@@ -81,3 +83,43 @@ def test_croston_handles_a_single_nonzero_observation():
     forecast = croston_forecast(train, horizon=2, alpha=0.5)
     # one non-zero at index 2 -> interval = 2 - (-1) = 3, size = 5
     assert np.allclose(forecast, 5 / 3)
+
+
+def test_seasonal_naive_repeats_the_matching_week_from_one_season_back():
+    # season_length=4: weeks 8..11 should repeat weeks 4..7 (the last full season).
+    train = _series([0, 1, 2, 3, 10, 11, 12, 13, 20, 21, 22, 23])
+    forecast = seasonal_naive_forecast(train, horizon=4, season_length=4)
+    assert list(forecast) == [20.0, 21.0, 22.0, 23.0]
+
+
+def test_seasonal_naive_returns_nan_when_training_window_too_short():
+    train = _series([1, 2, 3])
+    forecast = seasonal_naive_forecast(train, horizon=2, season_length=4)
+    assert len(forecast) == 2
+    assert np.isnan(forecast).all()
+
+
+def test_polynomial_degree_one_extrapolates_a_perfect_line():
+    train = _series([float(i) for i in range(10)])  # 0..9
+    forecast = polynomial_forecast(train, horizon=3, degree=1)
+    assert np.allclose(forecast, [10, 11, 12], atol=1e-6)
+
+
+def test_polynomial_degree_two_extrapolates_a_perfect_parabola():
+    train = _series([float(i * i) for i in range(10)])  # 0,1,4,...,81
+    forecast = polynomial_forecast(train, horizon=3, degree=2)
+    assert np.allclose(forecast, [100, 121, 144], atol=1e-3)
+
+
+def test_polynomial_clips_negative_forecasts_to_zero():
+    train = _series([10.0, 8.0, 6.0, 4.0, 2.0])  # extrapolates below zero
+    forecast = polynomial_forecast(train, horizon=5, degree=1)
+    assert (forecast >= 0).all()
+
+
+def test_polynomial_returns_nan_on_a_degenerate_fit():
+    # One training point cannot support a degree-2 fit.
+    train = _series([5.0])
+    forecast = polynomial_forecast(train, horizon=2, degree=2)
+    assert len(forecast) == 2
+    assert np.isnan(forecast).all()

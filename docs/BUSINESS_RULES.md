@@ -86,7 +86,7 @@
 | **Demand grain** | `SKU × week` | A daily grain is dominated by the day-of-week retail effect rather than by real demand; it produces many zeros and a precision the purchasing decision cannot consume. |
 | **Main entity** | SKU (size-level for `FOOT`) | This is the level at which we order and hold stock. |
 | **Planning horizon** | 13 rolling weeks | Covers the longest supplier lead time `[ASM-04]` plus a decision margin. |
-| **History** | 2024-W01 → current week | ~3 years, enough annual cycles to estimate seasonality in Phase 2. **Design intent only** — the P1.3 synthetic fixture actually generated covers 30 weeks, not 3 years; no annual seasonality can be estimated or validated from it. See `docs/FORECAST_EXPERIMENT.md` §3 (decided in P2.2). |
+| **History** | 2024-W01 → current week | ~3 years, enough annual cycles to estimate seasonality in Phase 2. The P1.3 fixture originally only covered 30 weeks (flagged here as a gap in P2.2); **P2.6 extended it to 208 weeks (~4 years, 2022-10-03 → 2026-09-21)**, prepending history without regenerating the original weeks. See `docs/FORECAST_EXPERIMENT.md` §3. |
 | **Planning origin** | Monday of the current week | The plan is recomputed on Monday morning from Sunday-evening stock. |
 | **Refresh frequency** | Weekly | Aligned with the Supply Planner's decision cycle. |
 | **Week definition** | ISO 8601 week, starting **Monday**, identified by its `week_start_date` | Unambiguous standard, avoids US/EU convention clashes. |
@@ -219,6 +219,7 @@ hard-coded into business logic.
 | `ASM-09` | Seasonality | `FOOT`/`APPAREL` peak March–June and September–October; `NUTRI` follows the race season | Real European trail-race calendar |
 | `ASM-10` | Data period covered | 2024-W01 → current week (2026-10-19) | ~3 annual cycles, the minimum to estimate seasonality |
 | `ASM-11` | Capacity split by family | `FOOT` 35% / `APPAREL` 25% / `NUTRI` 25% / `PACK` 15% of the 9,000 pcs/week total (`ASM-05`) | `FOOT` and `APPAREL` carry the most SKUs and revenue; `NUTRI` has high unit turnover despite a low unit price, so it earns a larger share than its revenue alone would suggest; `PACK` has the slowest velocity and the smallest share. Configurable, must sum to 100%. |
+| `ASM-12` | Censored-demand reconstruction (P2.7) | A censored training week (`was_stocked_out=True`) is replaced by the median of the other, non-censored years at the **same ISO week**, computed only within the model's own training window; the raw recorded value is kept if no such comparator exists (confirmed empirically at ~1% of censored training-week occurrences) | Annual seasonality (made testable by P2.6) is the best available estimate of "what this product usually sells this time of year"; restricting the comparator to the training window keeps the correction leakage-free. Applied only to a model's training input — never to the oracle scenario (P2.4) or the actual value a forecast is graded against (P2.3), since there is no way to know true demand, only to avoid feeding a known-biased number into the fit. |
 
 ---
 
@@ -228,9 +229,12 @@ To be decided before the related implementation. **Do not silently invent an ans
 
 - [x] **Stockout-censored sales.** *Decided in P1.3:* the generator produces a `was_stocked_out`
       boolean on `analytics.fct_demand_actual` (see `docs/DATA_DICTIONARY.md` §4). `units_sold`
-      is not corrected — the flag only tells a downstream reader (notably the P2.1 EDA) that the
-      recorded number may understate true demand for that SKU-week, so censored weeks are not
-      silently treated as a true zero-demand signal.
+      itself is never rewritten at the source — the flag only tells a downstream reader (notably
+      the P2.1 EDA) that the recorded number may understate true demand for that SKU-week, so
+      censored weeks are not silently treated as a true zero-demand signal. *Extended in P2.7:*
+      a model's **training input** (never the recorded actual, never the oracle) now corrects a
+      censored week per `ASM-12` — closing the gap this flag was deliberately left open for since
+      P2.1/P2.2.
 - [x] **E-commerce returns.** *Decided in P1.1:* returns are **ignored in v1**. `units_sold` in
       `analytics.fct_demand_actual` is gross, not corrected for later `D2C` returns. This is a
       known limitation (see `docs/DATA_DICTIONARY.md`, demand actual table): true consumer demand

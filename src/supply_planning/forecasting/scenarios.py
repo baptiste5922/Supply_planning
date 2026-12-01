@@ -33,6 +33,7 @@ from sqlalchemy import Engine, text
 from ..assumptions import Assumptions
 from ..planning.projected_inventory import ProjectedInventoryWeek, compute_projected_inventory
 from ..planning.replenishment import MissingLeadTimeError, propose_purchase_order
+from .censoring import reconstruct_censored_weeks
 from .evaluate import ForecastFn
 
 AVERAGE_DEMAND_WINDOW_WEEKS = 8  # mirrors planning/run.py's safety-stock sizing window
@@ -105,6 +106,7 @@ def build_scenario_demand(
     train_weeks: Sequence[date],
     test_weeks: Sequence[date],
     forecast_fn: ForecastFn | None,
+    stocked_out_by_product: Mapping[str, pd.Series],
 ) -> dict[str, dict[date, int]]:
     """Build the `weekly_demand` mapping every scenario feeds into the
     unchanged P1.5 planning functions.
@@ -113,10 +115,13 @@ def build_scenario_demand(
     `units_sold` for `test_weeks` - what P1.5 assumed for every week before
     any forecast existed. It is never knowable at a real forecast origin;
     it exists here only as an upper-bound comparison point, not a usable
-    policy. Otherwise `forecast_fn` is fit on `train_weeks` and its flat
-    horizon forecast is rounded to the nearest non-negative integer unit
-    for every test week (`units_sold` is a whole-piece count, never
-    fractional or negative).
+    policy - so, unlike every other scenario, its demand is never passed
+    through `censoring.reconstruct_censored_weeks` (P2.7): oracle must stay
+    the real recorded future, not a corrected version of it. Otherwise
+    `forecast_fn` is fit on `train_weeks`, corrected for stockout censoring
+    first, and its flat horizon forecast is rounded to the nearest
+    non-negative integer unit for every test week (`units_sold` is a
+    whole-piece count, never fractional or negative).
 
     Output keys are always plain `datetime.date`, regardless of whether
     `test_weeks`/`series.index` are `date` or `pandas.Timestamp` - this
@@ -136,6 +141,7 @@ def build_scenario_demand(
             }
         else:
             train = series.loc[list(train_weeks)]
+            train = reconstruct_censored_weeks(train, stocked_out_by_product[product_id].loc[list(train_weeks)])
             forecast = forecast_fn(train, len(test_dates))
             demand_by_product[product_id] = {
                 week_date: max(0, round(value)) for week_date, value in zip(test_dates, forecast)

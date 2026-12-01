@@ -14,6 +14,7 @@ from typing import Callable
 import numpy as np
 import pandas as pd
 
+from supply_planning.forecasting.censoring import reconstruct_censored_weeks
 from supply_planning.forecasting.split import RollingOriginSplit
 
 ForecastFn = Callable[[pd.Series, int], np.ndarray]
@@ -35,6 +36,21 @@ def weekly_series_by_product(df: pd.DataFrame) -> dict[str, pd.Series]:
     return series_by_product
 
 
+def weekly_stocked_out_by_product(df: pd.DataFrame) -> dict[str, pd.Series]:
+    """One `was_stocked_out` series per `product_id`, aligned to the exact
+    same reindexed calendar as `weekly_series_by_product` - a week absent
+    from `df` defaults to `False`, consistent with that function's own
+    fill-with-0 default for the same missing week. Feeds
+    `censoring.reconstruct_censored_weeks` (P2.7)."""
+    all_weeks = pd.Index(sorted(df["week_start_date"].unique()))
+    stocked_out_by_product = {}
+    for product_id, rows in df.groupby("product_id"):
+        stocked_out_by_product[product_id] = (
+            rows.set_index("week_start_date")["was_stocked_out"].reindex(all_weeks, fill_value=False)
+        )
+    return stocked_out_by_product
+
+
 def run_backtest(
     df: pd.DataFrame,
     splits: list[RollingOriginSplit],
@@ -48,8 +64,15 @@ def run_backtest(
     *forecasted* week, so error can be segmented by whether that week is
     already known to be unreliable (`docs/FORECAST_EXPERIMENT.md` §4) - it
     is never used as a model input for its own week.
+
+    **P2.7:** a training window's own censored weeks are corrected via
+    `censoring.reconstruct_censored_weeks` before any model is fit on it -
+    see that module's docstring for the method and why it cannot leak
+    future information. `actual_test` is never corrected - a forecast is
+    still graded against what was really recorded, censored or not.
     """
     series_by_product = weekly_series_by_product(df)
+    stocked_out_by_product = weekly_stocked_out_by_product(df)
     stocked_out_lookup = df.set_index(["product_id", "week_start_date"])["was_stocked_out"]
     family_lookup = df.drop_duplicates("product_id").set_index("product_id")["family"]
 
@@ -60,6 +83,7 @@ def run_backtest(
         horizon = len(test_weeks)
         for product_id, series in series_by_product.items():
             train = series.loc[train_weeks]
+            train = reconstruct_censored_weeks(train, stocked_out_by_product[product_id].loc[train_weeks])
             actual_test = series.loc[test_weeks]
             for model_name, forecast_fn in models.items():
                 forecast = forecast_fn(train, horizon)
