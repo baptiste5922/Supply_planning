@@ -52,17 +52,29 @@ def render_limitations() -> None:
             """
 - **Synthetic data.** Every number on this page comes from Alpiflow's fictional,
   deterministically-generated fixture (`data/sample/`) - no real company's data.
-- **30 weeks of history, not the ~3 years `docs/BUSINESS_RULES.md` originally envisioned**
-  (`docs/FORECAST_EXPERIMENT.md` §3) - no annual seasonality can be estimated or validated
-  from this fixture.
-- **Holt-Winters' `seasonal_periods=4` is an illustrative assumption, not a validated
-  Alpiflow business cycle** - chosen only because it is the largest period that still fits
-  inside the smallest backtest training window.
+- **208 weeks of history (~4 years) as of P2.6** - extended from the original 30 weeks by
+  prepending new synthetic weeks, without ever regenerating the original ones (verified
+  byte-identical). This finally makes a real annual seasonal period testable.
+- **`holt_winters_52` (a real annual cycle) is now the best model** (R² 0.852) on both forecast
+  accuracy (P2.3) and the resulting replenishment decision (P2.4) - a dramatic improvement
+  over every model that had to do without it, including the old `seasonal_periods=4`
+  illustrative stand-in (`holt_winters_4`) used before P2.6.
+- **Polynomial regression (degree 2) did not diverge as predicted** on this data (largest
+  forecast 50 units vs. a maximum ever observed of 68) - it still loses to the seasonal-aware
+  models because it has no seasonal component, not because it blew up.
+- **P2.7: a model's training input (never the evaluation target, never the oracle scenario) is
+  now corrected for stockout censoring** (`ASM-12`) - the replenishment decision improved
+  dramatically (mean abs. order-qty error vs. oracle: `holt_winters_52` 0.59→0.10), but the
+  `was_stocked_out` segment's own error got *worse* (R² -1.34→-1.48) - an expected side effect
+  of fixing a training bias, not hidden here. `PACK` family and a handful of erratic SKUs
+  (~20% of products, negative R² even for the best model) are unaffected by this fix - an open
+  question, not resolved by this dashboard. Full assessment and possible next trajectories:
+  `docs/FORECAST_EXPERIMENT.md` §7.
 - **Croston's method here is the classic, positively-biased estimator**
   (Syntetos & Boylan, 2001); the bias-corrected variant (SBA) is not implemented.
-- **The replenishment scenario comparison (P2.4) used only one planning origin** - the P2.2
-  fold with the most training history. This is a disclosed scope cut, not a claim the
-  ranking holds at every origin.
+- **The replenishment scenario comparison (P2.4) used only one planning origin** - the fold
+  with the most training history. This is a disclosed scope cut, not a claim the ranking
+  holds at every origin.
 - **114-118 of 120 proposed orders are infeasible in every scenario, including the oracle** -
   a known P1.3 limitation (demand and inventory are generated independently in this fixture),
   not something forecasting introduced.
@@ -116,7 +128,9 @@ with tab_scenarios:
     outcomes = get_scenario_outcomes()
 
     st.subheader("Orders proposed, shortages and feasibility by scenario")
-    summary = scenario_summary(outcomes).reindex(["oracle", "naive", "holt", "croston"])
+    summary = scenario_summary(outcomes).reindex(
+        ["oracle", "naive", "seasonal_naive", "holt_winters_52", "croston"]
+    )
     st.dataframe(summary)
 
     st.subheader("Order-quantity error vs. the oracle")

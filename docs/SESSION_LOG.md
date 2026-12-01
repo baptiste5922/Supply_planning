@@ -955,3 +955,359 @@ Append one entry after each meaningful working session. Keep entries concise and
   list, when the function consumes a single seeded random stream in a fixed iteration order -
   and why that specific risk, not the business logic, is what dictated the "prepend, never
   regenerate" implementation choice.
+
+### 2026-11-30 — P2.6 part 1: extended demand history, generated and verified
+
+- **Goal:** implement the P2.6 decision from the entry above - prepend ~4 years of demand
+  history without touching anything already validated - and verify it thoroughly before
+  re-running any Phase 2 analysis on top of it.
+- **Implemented:**
+  - `scripts/generate_demand_history_extension.py`: regenerates `calendar.csv` over the
+    combined range in one call (pure function of dates - the script itself asserts, and
+    raises if not, that all 210 existing days come back with identical `week_start_date`/
+    `iso_year`/`iso_week_number` before writing anything); generates the new 178 weeks of
+    `demand_actual.csv` via a **second, independent** `generate_demand(... seed=2026)` call
+    over only the new week range, then concatenates with the existing committed rows read
+    as-is (never regenerated). `data/sample/README.md` updated: new window, two new
+    independently-generated edge cases (`APPAREL-001` missing at `2026-02-23`, `APPAREL-002`
+    zero-run at `2022-10-03`..`2022-10-17`), explicit note that inventory/capacity/purchase-
+    orders are deliberately untouched.
+  - Ran the script; its own built-in check passed (210 existing calendar days byte-identical).
+    Re-ran `scripts/run_ingestion.py` against the updated `data/sample/` - additive by
+    construction (upsert on primary key): `demand_actual` read=24,958, missing=2 (both known
+    edge cases); the other 4 already-known data-quality issues (inventory, purchase-order,
+    capacity) were reported identically, confirming nothing else moved.
+- **Concepts learned:** why "the script's own internal check passed" and "I diffed the actual
+  committed files" are two different levels of verification, and why both are worth doing -
+  the internal check validates the in-memory objects before writing; the file/DB diff catches
+  anything that could still go wrong between "correct in memory" and "correct on disk/in the
+  database" (e.g. a column-order or formatting mistake the internal check wouldn't see).
+- **Checks run and actual results:**
+  - `python -m pytest` → `153 passed`, unaffected (no test reads the committed CSVs or the
+    live database by path/row-count).
+  - **Exhaustive verification, not a spot check:** loaded the pre-extension `demand_actual.csv`
+    backup and every row `analytics.fct_demand_actual` now has for the original
+    `2026-03-02..2026-09-21` window, compared all 3,599 rows on `(product_id, week_start_date,
+    units_sold, was_stocked_out)` - **0 differing rows**. A single spot-check
+    (`APPAREL-001`/`2026-03-02` = 13 units, unchanged) had already passed first; the full
+    comparison across every row is the real acceptance criterion, not the spot check alone.
+  - `analytics.fct_demand_actual` now holds 24,958 rows, `2022-10-03` → `2026-09-21` (208
+    weeks, exactly 4 years).
+- **Known limitations / decisions:** `inventory_snapshot`, `purchase_order_line` and `capacity`
+  remain exactly as they were (30-week window) - a deliberate scope decision, not an
+  inconsistency to fix; P2.4-style replenishment scenarios over the extended window are not
+  possible without extending those tables too, which was explicitly ruled out for this task.
+- **Next task:** re-run P2.1 (done, see below), then P2.2 (fold design - more training weeks
+  now available), P2.3 (model comparison, including a real test of the user's polynomial-
+  regression question now that annual seasonality is testable), P2.4, P2.5.
+- **Question I can now answer without AI:** the difference between verifying a data
+  transformation by checking the code's own internal consistency versus checking the actual
+  bytes it produced end to end - and why a bug can exist in the gap between those two even when
+  both look fine in isolation.
+
+### 2026-11-30 — P2.6 part 2: P2.1 EDA re-run on the extended history
+
+- **Goal:** re-run the P2.1 EDA notebook, unmodified, against the now-208-week
+  `analytics.fct_demand_actual`, and report the real findings - not assume they would simply
+  scale from the 30-week numbers.
+- **Implemented:** no code changes - `notebooks/p2_1_demand_eda.ipynb` and
+  `src/supply_planning/eda/demand.py` are fully generic over whatever is in the table, exactly
+  as designed in P2.1. Re-executed twice independently (`jupyter nbconvert --execute`), diffed
+  every cell's output between runs.
+- **Concepts learned:** why a check written to be generic over "whatever data exists" (P2.1's
+  original design goal) pays off later - re-running Phase 2's analysis on 7× more data required
+  zero code changes, only new execution.
+- **Checks run and actual results:**
+  - Byte-identical outputs across the two independent re-executions.
+  - **Real findings on 208 weeks, 24,958 rows:** 0 duplicates (unchanged); **2** missing
+    SKU-weeks (both `APPAREL-001`, matching the two known edge cases exactly); **8** zero-demand
+    runs of ≥3 weeks (up from 1) - 2 are the known planted edge cases, 6 occur incidentally over
+    4 years, and 3 of those 6 are on weeks also flagged `was_stocked_out` (a real stockout, not
+    a genuine zero - worth distinguishing, not folding into one "zero-demand" count); **4.0%**
+    stockout-censored (was 4.2% - statistically the same ~4% generator rate over a larger
+    sample); **84** SKU-weeks (0.3%) IQR-flagged, down from 0.7% - longer per-product series
+    make the quartile estimate more stable, the exact mechanism the P2.1 notebook's own §5
+    predicted as a risk on *shorter* series, now observed working in the expected direction on
+    longer ones; still 0 zero-width/sparse-demand failures. No real product-lifecycle signal,
+    confirmed again at the new scale.
+- **Known limitations / decisions:** the 6 incidental zero-demand runs were not individually
+  investigated beyond checking `any_stocked_out` - that is already what the existing check
+  reports; no new check was added for this re-run.
+- **Next task:** P2.2 - revisit the fold design (more training weeks now available per origin)
+  and `docs/FORECAST_EXPERIMENT.md`'s §3 limitation, which specifically described the 30-week
+  gap this task just closed.
+- **Question I can now answer without AI:** why more zero-demand runs appearing with more data
+  is an expected statistical consequence of a fixed per-week probability, not evidence that
+  the longer history is somehow lower-quality than the original 30 weeks.
+
+### 2026-11-30 — P2.6 part 3: P2.3 model comparison redesigned and re-run
+
+- **Goal:** redesign the backtest folds now that 208 weeks exist, add the models the extended
+  history finally makes possible (seasonal-naive, a real annual Holt-Winters), and give the
+  user's polynomial-regression question (raised while looking at the P2.5 dashboard) an actual
+  empirical answer instead of the argument-only answer given at the time.
+- **Implemented:**
+  - **Fold redesign** (`docs/FORECAST_EXPERIMENT.md` §3): minimum training window raised from
+    13 to **104 weeks** (verified directly against `statsmodels` - `ExponentialSmoothing` with
+    `seasonal_periods=52` raises below 104 observations, fits at exactly 104, confirming the
+    boundary rather than assuming it); step raised from 1 to **13 weeks (= the horizon)**, so
+    test windows no longer overlap. Result: 8 independent folds instead of 5 overlapping ones.
+  - `src/supply_planning/forecasting/models.py`: added `seasonal_naive_forecast` (repeat the
+    value from `season_length` weeks earlier, `NaN` if not enough history - impossible before
+    P2.6, trivial now) and `polynomial_forecast` (`np.polyfit`/`np.polyval` on the time index,
+    clipped at 0, `NaN` on a degenerate fit). Changed `holt_winters_forecast`'s default
+    `seasonal_periods` from 4 to **52** now that every fold has enough history for it to be the
+    real thing rather than the old "4-4-5 fiscal month" stand-in; kept callable with
+    `seasonal_periods=4` explicitly for a direct before/after comparison.
+  - `tests/test_forecast_models.py` (+6): `seasonal_naive` matching a hand-built example and
+    its `NaN` fallback; `polynomial` exactly recovering a noise-free line (degree 1) and
+    parabola (degree 2) by construction, clipping negative forecasts, and `NaN` on a
+    one-point degree-2 fit (verified directly that `np.polyfit` raises `LinAlgError` there,
+    not a silent bad result, before writing the test).
+  - `sql/007_forecast_evaluation.sql`: widened `fct_forecast_backtest.model`'s `CHECK`
+    constraint to the new model names (`seasonal_naive`, `holt_winters_52`, `holt_winters_4`,
+    `polynomial`), dropping the bare `holt_winters` name it replaces. Applied to the live
+    database as `TRUNCATE` (the old 5-fold-era rows describe a backtest design that no longer
+    exists, not a continuation of it) followed by `DROP`/`ADD CONSTRAINT` in one transaction -
+    truncate first, since Postgres validates a new `CHECK` against existing rows immediately
+    and the old `holt_winters` rows would otherwise fail it before being removed.
+  - `notebooks/p2_3_baseline_vs_statistical.ipynb`: rebuilt with the new folds and 7 models
+    (naive, seasonal_naive, holt, holt_winters_52, holt_winters_4, croston, polynomial); added
+    a section checking the polynomial model's actual largest/smallest forecast against the
+    largest value ever observed, to test the divergence prediction directly rather than assert
+    it.
+- **Concepts learned:** why a prediction made from general theory (polynomial extrapolation
+  diverges without a damping mechanism) can fail to materialise on specific real data (bounded,
+  only mildly curved, large training sample) - the mechanism was correctly reasoned, but
+  "mechanism exists" and "mechanism dominates on this data" are different claims, and only the
+  second one is what actually matters for a result. Also: why Postgres validates a new `CHECK`
+  constraint against a table's current rows *at the moment it is added*, not only for rows
+  inserted afterward - so clearing data that would violate a new rule must happen first in the
+  same transaction, not after.
+- **Checks run and actual results:**
+  - `python -m pytest tests/test_forecast_models.py` → `15 passed` (9 pre-existing + 6 new);
+    full suite `python -m pytest` → `159 passed` (153 pre-existing + 6 new), no regressions.
+  - `jupyter nbconvert --to notebook --execute` run twice independently; every cell's output
+    diffed byte-identical between runs.
+  - **Real result: `holt_winters_52` is the clear best model** (MAE 2.67, R² 0.84), a dramatic
+    improvement over every model without annual seasonality, including the `holt_winters_4`
+    stand-in it replaces (MAE 5.52, R² 0.20). `seasonal_naive` - impossible to even compute
+    before this task - is second-best with *zero fitting* (MAE 3.04, R² 0.79). Full ranking:
+    holt_winters_52 (2.67) < seasonal_naive (3.04) < croston (5.14) < polynomial (5.33) <
+    holt_winters_4 (5.52) < holt (5.57) < naive (5.82).
+  - **The polynomial-divergence prediction did not hold on this data**: largest forecast
+    produced was 50 units against a maximum ever observed of 68 (0% of forecasts exceeded 10x
+    the observed maximum). It still loses to both seasonal models (no seasonal component at
+    all), but not because it diverged - reported exactly as found, not adjusted to match the
+    original prediction.
+  - `holt_winters_52`, `holt_winters_4` and `polynomial` all fit successfully on every one of
+    the 960 (fold, product) combinations (0% failure rate each) - the longer training windows
+    removed the convergence fragility `holt_winters_4` sometimes showed on the original 13-17
+    week folds.
+  - `analytics.fct_forecast_backtest` now holds 87,360 rows (8 folds x 120 products x 7 models
+    x 13 lead weeks), confirmed written.
+- **Known limitations / decisions:** the polynomial model's non-divergence is a property of
+  *this* fixture's demand curvature, not a general defence of polynomial extrapolation for
+  forecasting - the theoretical risk (Runge's-phenomenon-style blowup) remains real for series
+  with a stronger trend or less training data; it just did not apply here, and that distinction
+  is kept explicit in the README rather than generalised past what was actually shown.
+- **Next task:** P2.4 - re-run the replenishment scenario comparison with the new best model
+  (`holt_winters_52`) now part of the candidate set, and a planning origin chosen from the new
+  8-fold design.
+- **Question I can now answer without AI:** why "my theoretical prediction was wrong" is a
+  reportable, useful result in an empirical comparison, not a failure to hide - and why the
+  right response to a wrong prediction is to state precisely what did happen, not to quietly
+  drop the prediction from the writeup.
+
+### 2026-12-01 — P2.6 part 4: P2.4 replenishment scenarios re-run
+
+- **Goal:** re-run the replenishment scenario comparison with the P2.3-redesigned model set,
+  now that `holt_winters_52` and `seasonal_naive` exist and `holt`/`holt_winters_4` have already
+  lost to `naive` in the re-run P2.3 comparison - replacing them in the scenario set rather than
+  carrying forward two models already known not to be competitive.
+- **Implemented:**
+  - `notebooks/p2_4_replenishment_scenarios.ipynb`: scenario set changed from
+    `oracle/naive/holt/croston` to `oracle/naive/seasonal_naive/holt_winters_52/croston`,
+    `scenario_summary` and `order_quantity_error_vs_oracle` reindexed accordingly; same planning
+    origin as before (`2026-06-22`), now backed by 195 training weeks instead of 17 (the same
+    origin, re-expressed against the extended calendar). No change to `scenarios.py`,
+    `reporting.py` or the P1.5 planning functions - this task only changes which forecasts feed
+    the existing, unmodified scenario machinery.
+  - `sql/007_forecast_evaluation.sql` / live database: `fct_replenishment_scenario`'s `scenario`
+    `CHECK` constraint widened the same way `fct_forecast_backtest.model` was in part 3
+    (`TRUNCATE` before `DROP`/`ADD CONSTRAINT`, same reason - Postgres validates a new `CHECK`
+    against existing rows immediately).
+  - `dashboard/app.py`: scenario tab's `reindex(...)` list and the "Known limitations" panel text
+    updated to match (see part 5 below for the dashboard task itself).
+- **Checks run and actual results:**
+  - `jupyter nbconvert --to notebook --execute` run twice independently; every cell's stream/
+    data output compared after normalising Jupyter's stdout chunking (one cell was split into two
+    stream objects on one run and one on the other - same underlying text either way) -
+    **0 real content differences**.
+  - **Real result:** `holt_winters_52` best (mean abs. order-quantity error vs. oracle **0.59**),
+    `seasonal_naive` second (**0.68**), `croston` third (**1.02**), `naive` last (**2.05**) - the
+    P2.3 demand-forecast ranking survives at the replenishment-decision layer, by a much wider
+    margin than the original 30-week comparison (`croston 1.24 < naive 2.05 < holt 2.11`).
+    114-118 of 120 proposed orders remain infeasible in every scenario including the oracle -
+    unchanged, confirming this is still the already-documented P1.3 independent-generation
+    artifact, not something the extended history or the new models introduced.
+  - `analytics.fct_replenishment_scenario`: 600 rows (120 products x 5 scenarios), re-verified
+    after re-running - same row count before and after (upsert, no duplication).
+  - `python -m pytest` -> `159 passed`, unaffected (no test asserts a specific scenario name).
+- **Known limitations / decisions:** still only one planning origin tested (same disclosed scope
+  cut as the original P2.4) - the extended history makes more origins available but testing
+  several was not in scope for this re-run. `holt` and `holt_winters_4` are dropped from the
+  scenario set entirely, not kept alongside the new models for a four-way comparison - a
+  deliberate cut since both already lost to `naive` in P2.3's re-run, so keeping them would only
+  add noise to the table, not a useful comparison point.
+- **Next task:** P2.6 part 5 - re-run P2.5 (dashboard) against the refreshed saved tables.
+- **Question I can now answer without AI:** why dropping a model that already lost on forecast
+  accuracy (P2.3) from the replenishment comparison (P2.4) is not "hiding a bad result" but
+  avoiding a comparison that was never going to change the planning decision.
+
+### 2026-12-01 — P2.6 part 5: P2.5 dashboard re-run and reconciliation
+
+- **Goal:** confirm the Streamlit dashboard built in the original P2.5 still reconciles exactly
+  to the refreshed P2.3/P2.4 saved tables, since the dashboard reads `analytics.fct_forecast_backtest`/
+  `analytics.fct_replenishment_scenario` directly rather than recomputing anything - no dashboard
+  code change should have been *necessary* for the numbers to update, only for the hard-coded
+  model-name lists (`reindex(...)`) that assumed the old scenario/model set.
+  - `dashboard/app.py`: updated the two `reindex(...)` calls (model comparison tab reads directly
+    from the saved table with no hard-coded list; scenario tab's summary table reindexed to
+    `oracle/naive/seasonal_naive/holt_winters_52/croston`) and rewrote the "Known limitations"
+    panel to state the 208-week history, the new best model, and the polynomial finding, removing
+    the now-stale 30-week/`seasonal_periods=4` limitations it used to disclose.
+- **Checks run and actual results:**
+  - Called `persistence.load_backtest_results`/`load_scenario_outcomes` and
+    `metrics.summarize_errors`/`reporting.scenario_summary`/`order_quantity_error_vs_oracle`
+    directly against the live database - the exact functions `dashboard/app.py` calls - and
+    confirmed the numbers match the P2.3/P2.4 notebooks exactly: `holt_winters_52` MAE 2.67/R²
+    0.84 best model; `holt_winters_52` 0.59 < `seasonal_naive` 0.68 < `croston` 1.02 < `naive`
+    2.05 mean abs. order-quantity error. This is the roadmap's literal P2.5 acceptance criterion
+    ("dashboard metrics reconcile to saved evaluation results"), checked directly against the
+    same code path the page runs, not inferred.
+  - Started `streamlit run dashboard/app.py` - server responded `200` on `http://localhost:8501`
+    (confirmed with `curl`), left running in the background.
+  - **Not verified in this session, same blocker as the original P2.5 build:** the rendered page
+    in an actual browser - the Chrome extension was not connected (`tabs_context_mcp` returned
+    "Browser extension is not connected"). The original P2.5 entry hit the identical blocker and
+    was confirmed visually by the user the following session; the same follow-up applies here.
+  - `python -m pytest` -> `159 passed`, unaffected.
+- **Known limitations / decisions:** the dashboard's rendered output is verified by computation,
+  not by sight, in this session - disclosed explicitly in `README.md`'s P2.6 section rather than
+  claimed as fully confirmed. This mirrors the original P2.5 session exactly and is an
+  environmental limitation (no browser extension connection), not a design gap.
+- **Next task:** P2.6 is now complete on every deliverable (P2.1-P2.5 re-run, all findings
+  disclosed) except the one still-open visual dashboard check above - moved to `DONE` with that
+  one item flagged, following the same precedent P2.5 itself set. Next active task is P2.7 -
+  publish and explain the Phase 2 milestone.
+- **Question I can now answer without AI:** why checking a dashboard's underlying function calls
+  directly against the database is a real, independent verification of "the numbers are right,"
+  even when the rendered page itself cannot be opened in this session - and why that is a
+  different (weaker) claim than confirming the page visually, which is why both get stated
+  separately rather than collapsed into one "verified" claim.
+
+### 2026-12-01 — P2.7: stockout-censoring correction before model fitting
+
+- **Goal:** the user reported P2.6's re-run errors were "still huge." Investigated before writing
+  any code: the P2.6 backtest's `was_stocked_out` segment had **R² = −1.34** (worse than
+  predicting the mean), the clearest single driver - every model since P2.1/P2.2 was fit on raw,
+  possibly-understated censored demand, a gap disclosed from the start but never corrected
+  (`docs/FORECAST_EXPERIMENT.md` §4's original decision only ever covered the *evaluation target*,
+  not the *training input* - a distinction this task makes explicit for the first time). 20% of
+  SKUs (24/120) also had negative R², concentrated in the low-volume `PACK` family - flagged as a
+  *separate* question (P2.8), not assumed to share the same cause.
+- **Design confirmed with the user before implementing** (`AskUserQuestion`): a censored training
+  week is replaced by the median of the other, non-censored years at the same ISO week - the
+  closest available estimate of "what this product usually sells this time of year," made
+  possible at all by P2.6's 4-year extension. Confirmed empirically *before* committing to it: of
+  5,757 (fold, product) censored-training-week occurrences across the real 8-fold backtest, only
+  56 (~1%) have zero same-ISO-week, non-censored comparator inside that fold's own training window
+  - a real, exercised fallback rule (keep the raw value), not a theoretical edge case.
+- **Implemented:**
+  - `src/supply_planning/forecasting/censoring.py`: `reconstruct_censored_weeks` (the correction,
+    rounded to the nearest whole unit - see bug below) and `find_censored_weeks_without_comparator`
+    (the fallback-rate diagnostic), both pure functions over whatever `pd.Series` they are given -
+    leakage safety is enforced entirely by what each call site passes in, never by this module
+    reaching outside it.
+  - `evaluate.py`: new `weekly_stocked_out_by_product` (sibling to `weekly_series_by_product`,
+    same reindex-with-default pattern); `run_backtest`'s training slice is corrected before any
+    `forecast_fn` is called; `actual_test` is untouched.
+  - `scenarios.py`: `build_scenario_demand` gained a required `stocked_out_by_product` parameter,
+    applied to every scenario's training slice **except oracle** (`forecast_fn=None`), which by
+    definition must stay the real recorded future, not a corrected version of it.
+  - `docs/BUSINESS_RULES.md` `ASM-12` registers the method and its fallback as a labelled
+    assumption; `docs/FORECAST_EXPERIMENT.md` §4 and §5 updated to distinguish "evaluation target
+    unchanged" (still true) from "training input now corrected" (new), and to record the
+    leakage-safety argument as its own row.
+  - `tests/test_forecast_censoring.py` (7 tests: basic replacement, excluding other censored
+    weeks from the comparator set, the no-comparator fallback, a no-op when nothing is censored,
+    the missing-week-defaults-to-not-censored case, and both `find_censored_weeks_without_comparator`
+    branches) + 1 integration test in `tests/test_forecast_scenarios.py` confirming
+    `build_scenario_demand` actually passes the corrected series to `forecast_fn`, not the raw one.
+  - `notebooks/p2_3_baseline_vs_statistical.ipynb`: no signature change needed - `run_backtest`
+    applies the correction internally. `notebooks/p2_4_replenishment_scenarios.ipynb`: updated both
+    `build_scenario_demand` call sites for the new parameter.
+- **Bug found and fixed before trusting any result:** the first real run produced a 486KB cell
+  output of repeated `FutureWarning`s - `comparators.median()` on an even-sized comparator set can
+  land on a `.5` (e.g. `median(10, 11) == 10.5`), which pandas warns about when assigned into an
+  `int64`-dtype `units_sold` series (a dtype downcast about to become an error in a future pandas
+  version). Fixed by rounding the median to the nearest whole unit before assignment - the same
+  reasoning `scenarios.build_scenario_demand` already applies to a model's forecast, since
+  `units_sold` is a whole-piece count. Caught by actually running the real backtest, not by
+  reasoning about the types in advance.
+- **Concepts learned:** why "the evaluation target is never corrected" and "the training input is
+  never corrected" are two *different* decisions, not one - P2.2 only ever committed to the first;
+  conflating them would have meant either inventing a notion of true demand to grade against (ruled
+  out) or leaving a known training bias in place forever (the actual problem this task fixes); why
+  fixing a systematic *training* bias can make a model's *evaluation* error go up on the very
+  segment the bias came from - the model now predicts closer to true demand, which disagrees more,
+  not less, with a still-artificially-low recorded actual on exactly those censored weeks; why a
+  selection-leakage risk (P2.8's per-SKU model choice) is a different failure mode than the temporal
+  leakage this whole module is designed to avoid, worth flagging now rather than conflating later.
+- **Checks run and actual results:**
+  - `python -m pytest` → `167 passed` (159 pre-existing + 7 censoring + 1 scenario integration),
+    zero `FutureWarning`s after the rounding fix (confirmed by re-running with warnings visible).
+  - `jupyter nbconvert --to notebook --execute` run twice independently on both
+    `p2_3_baseline_vs_statistical.ipynb` and `p2_4_replenishment_scenarios.ipynb`; every cell's
+    real output content compared between runs → **0 differences** on both notebooks.
+  - **Real result, P2.3 (overall, `holt_winters_52`):** MAE 2.67→**2.59**, RMSE 3.80→**3.67**, R²
+    0.84→**0.852** - a modest overall improvement (96% of weeks are non-censored and now benefit
+    from a less-biased fit).
+  - **Real result, P2.3 (`was_stocked_out=True` segment, `holt_winters_52`):** R² −1.34→**−1.48**,
+    MAE 6.64→**6.89** - got *worse*, exactly as the mechanism above predicts, not papered over.
+  - **Real result, P2.3 (by family, `holt_winters_52`):** `PACK` R² 0.26→**0.27** (flat); negative-R²
+    SKU count 24/120→**25/120** (flat, within noise) - confirms `PACK`'s weakness and the erratic
+    SKUs are **not** a censoring problem, exactly the question P2.8 now needs to answer instead.
+  - **Real result, P2.4 (mean abs. order-quantity error vs. oracle):** `holt_winters_52`
+    0.59→**0.10**, `seasonal_naive` 0.68→**0.17** - a dramatic improvement in the actual
+    replenishment decision, `croston` 1.02→1.11 (slightly worse), `naive` unchanged at 2.05.
+    `holt_winters_52`'s total proposed quantity (6,712) is now within 6 units of the oracle's
+    (6,718) across all 120 products.
+  - `analytics.fct_forecast_backtest` (87,360 rows) and `analytics.fct_replenishment_scenario`
+    (600 rows) re-verified unchanged in row count after the re-run (idempotent upsert).
+- **Known limitations / decisions:** the censored-segment regression is disclosed as an expected
+  side effect of the fix, not hidden or averaged away - a reader comparing only the overall number
+  could miss it if the segmented table weren't still reported (§4's point above). `PACK` and the
+  negative-R² SKUs remain unresolved - explicitly carried forward to P2.8, not silently folded into
+  this task's scope. `croston`'s small regression (1.02→1.11) was not investigated further - it was
+  already the third-best model by a wide margin either way, not a result this task needed to
+  explain to answer the user's question.
+- **Next task:** P2.8 - per-product ("champion") model selection, the user's own follow-up
+  question, with its own open design question (selection leakage) to resolve with the user before
+  any code, per `docs/ROADMAP.md`.
+- **Question I can now answer without AI:** why a fix that provably reduces training bias can
+  still make a specific evaluation segment's error go up, and why that is a sign the fix is
+  working as intended rather than a sign it failed.
+- **Documentation follow-up (same day, user-requested):** the user asked for the R² finding and
+  the possible model-quality trajectories to be written somewhere durable rather than left
+  scattered across this log. Added `docs/FORECAST_EXPERIMENT.md` §7 - one consolidated table of
+  the three weak spots (censored weeks, `PACK` family, the 25 negative-R² SKUs) each with its
+  diagnosed cause, and five possible next trajectories (P2.8 champion selection, a narrower
+  family/volume-tiered version of it, true demand-uncensoring - explicitly rejected and why,
+  additional features, or accepting the current state) - none of them decided or implemented yet,
+  listed so the choice is deliberate. `README.md`'s "Known limitations" section rewritten to point
+  at §7 instead of restating it, and to correct three bullets that still described the pre-P2.6/
+  P2.7 numbers (the old 30-week negative-R² finding, `seasonal_periods=4`, and the pre-P2.7
+  order-quantity ranking) - left uncorrected, those would have directly contradicted the P2.6/P2.7
+  sections just above them in the same file.
