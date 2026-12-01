@@ -20,7 +20,17 @@ CREATE TABLE IF NOT EXISTS analytics.fct_forecast_backtest (
     origin_week      DATE NOT NULL REFERENCES analytics.dim_calendar (calendar_date),
     product_id       TEXT NOT NULL REFERENCES analytics.dim_product (product_id),
     week_start_date  DATE NOT NULL REFERENCES analytics.dim_calendar (calendar_date),
-    model            TEXT NOT NULL CHECK (model IN ('naive', 'holt', 'holt_winters', 'croston')),
+    model            TEXT NOT NULL CHECK (
+        model IN (
+            'naive', 'seasonal_naive', 'holt', 'holt_winters_52', 'holt_winters_4',
+            'croston', 'polynomial'
+        )
+    ),
+    -- P2.6 widened this list: seasonal_naive/holt_winters_52 only became valid
+    -- once the extended 208-week history gave every fold >= 104 training weeks;
+    -- polynomial was added to test the user's P2.5 question empirically. The
+    -- bare 'holt_winters' (seasonal_periods=4 only) is superseded by the
+    -- explicit holt_winters_4/holt_winters_52 split, not kept as an alias.
     family           TEXT NOT NULL,
     lead_week        INTEGER NOT NULL CHECK (lead_week BETWEEN 1 AND 13),
     was_stocked_out  BOOLEAN NOT NULL,
@@ -45,7 +55,13 @@ CREATE TABLE IF NOT EXISTS analytics.fct_forecast_backtest (
 CREATE TABLE IF NOT EXISTS analytics.fct_replenishment_scenario (
     planning_origin_date DATE NOT NULL REFERENCES analytics.dim_calendar (calendar_date),
     product_id            TEXT NOT NULL REFERENCES analytics.dim_product (product_id),
-    scenario                TEXT NOT NULL CHECK (scenario IN ('oracle', 'naive', 'holt', 'croston')),
+    scenario                TEXT NOT NULL CHECK (
+        scenario IN ('oracle', 'naive', 'seasonal_naive', 'holt_winters_52', 'croston')
+    ),
+    -- P2.6 widened this list to match the P2.3 re-run's winning models
+    -- (seasonal_naive, holt_winters_52), dropping 'holt' - it lost on every
+    -- metric in both the original and re-run P2.3 comparison, so it was not
+    -- carried into the replenishment-scenario comparison again.
     family                   TEXT NOT NULL,
     has_shortage              BOOLEAN NOT NULL,
     shortage_week              INTEGER CHECK (shortage_week IS NULL OR shortage_week BETWEEN 1 AND 13),

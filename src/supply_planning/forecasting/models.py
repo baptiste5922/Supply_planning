@@ -23,12 +23,30 @@ def naive_forecast(train: pd.Series, horizon: int) -> np.ndarray:
     """Repeat the last observed week across the whole horizon.
 
     The standard "last period" baseline (see `.claude/skills/forecasting-validation`).
-    A seasonal-naive baseline (repeat the same week one year back) is not
-    computable here - it needs a full annual cycle behind every forecast
-    origin, and this fixture only has 30 weeks total
-    (`docs/FORECAST_EXPERIMENT.md` §3).
     """
     return np.full(horizon, float(train.iloc[-1]))
+
+
+def seasonal_naive_forecast(
+    train: pd.Series, horizon: int, *, season_length: int = 52
+) -> np.ndarray:
+    """Repeat each horizon week's value from exactly `season_length` weeks
+    earlier (the standard seasonal-naive baseline).
+
+    Not computable at all with the original 30-week fixture (`docs/
+    FORECAST_EXPERIMENT.md` §3, pre-P2.6) - needed a full annual cycle
+    behind the forecast origin, which did not exist. P2.6's extended
+    208-week history makes this a real, testable baseline for the first
+    time. Returns `NaN` rather than raising when `train` is shorter than
+    `season_length` - a legitimate "not enough history yet" state, same
+    convention as `holt_winters_forecast`'s fit failures.
+    """
+    if len(train) < season_length:
+        return np.full(horizon, np.nan)
+    values = train.to_numpy(dtype=float)
+    last_season = values[-season_length:]
+    reps = int(np.ceil(horizon / season_length))
+    return np.tile(last_season, reps)[:horizon]
 
 
 def _fit_and_forecast(fit_fn, horizon: int) -> np.ndarray:
@@ -107,20 +125,20 @@ def holt_forecast(train: pd.Series, horizon: int) -> np.ndarray:
 
 
 def holt_winters_forecast(
-    train: pd.Series, horizon: int, *, seasonal_periods: int = 4
+    train: pd.Series, horizon: int, *, seasonal_periods: int = 52
 ) -> np.ndarray:
     """Holt-Winters exponential smoothing (additive trend and season).
 
-    `seasonal_periods=4` is an **illustrative assumption, not a confirmed
-    Alpiflow business rule** - no document in `docs/BUSINESS_RULES.md`
-    defines a short demand cycle. It is the largest period that still
-    leaves at least two full cycles inside the smallest backtest training
-    window (13 weeks: `docs/FORECAST_EXPERIMENT.md` §3), loosely motivated
-    by the "4-4-5" fiscal-month convention used in retail reporting. A true
-    annual seasonal period (52 weeks) is not computable at all with 30
-    weeks of history. This function exists to show, honestly, whether a
-    seasonal model is stable on data this short - not to claim Alpiflow has
-    a validated 4-week demand cycle.
+    `seasonal_periods=52` (a real annual retail cycle) is the default as of
+    P2.6, now that the extended 208-week history gives every backtest fold
+    at least two full annual cycles of training data - the actual minimum
+    `ExponentialSmoothing` needs to fit a seasonal component at all. Before
+    P2.6, this fixture only had 30 weeks total and `seasonal_periods=4` was
+    used instead, explicitly labelled an **illustrative assumption, not a
+    confirmed Alpiflow business rule** (no document defines a short demand
+    cycle) - kept available by passing `seasonal_periods=4` explicitly, for
+    comparison, but no longer the default now that the real thing is
+    testable.
     """
     return _fit_and_forecast(
         lambda: ExponentialSmoothing(
@@ -134,3 +152,30 @@ def holt_winters_forecast(
         .forecast(horizon),
         horizon,
     )
+
+
+def polynomial_forecast(train: pd.Series, horizon: int, *, degree: int = 2) -> np.ndarray:
+    """Least-squares polynomial regression on the time index, extrapolated.
+
+    Added in P2.6 to answer, empirically rather than by argument, a user
+    question raised after looking at the P2.3 model comparison ("would
+    polynomial regression not be more accurate?"). The predicted answer was
+    no, for a specific, checkable reason: forecasting the next `horizon`
+    weeks is pure **extrapolation** beyond the fitted range, and a
+    polynomial of degree >= 2 has no damping mechanism there (unlike Holt's
+    exponential smoothing) - it is free to diverge arbitrarily
+    (Runge's-phenomenon-style behaviour), and `degree + 1` parameters fit by
+    ordinary least squares have no protection against overfitting a short,
+    noisy training window either. This function exists so that divergence,
+    if it happens, shows up as a real number in the backtest - not as an
+    assumption. `NaN` is returned if the fit itself fails (e.g. a constant
+    series with `degree >= 1`, a singular design matrix) rather than
+    raising, same convention as the other models here.
+    """
+    try:
+        coefficients = np.polyfit(np.arange(len(train)), train.to_numpy(dtype=float), degree)
+    except (np.linalg.LinAlgError, ValueError):
+        return np.full(horizon, np.nan)
+    future_x = np.arange(len(train), len(train) + horizon)
+    forecast = np.polyval(coefficients, future_x)
+    return np.clip(forecast, 0, None)
