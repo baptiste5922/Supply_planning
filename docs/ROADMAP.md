@@ -307,7 +307,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
 ### P2.9 — Publish and explain milestone
 - Status: IN_PROGRESS (2026-12-06)
 - Scope, agreed with the user: close the Phase 2 milestone **and** make the repository presentable
-  to an industrial recruiter before Phase 3 starts — the public GitHub repository was 10 commits
+  to an industrial recruiter before Phase 3 starts — the public GitHub repository was 20 commits
   behind (`origin/main` at `b6790c2`, end of P1.7), so neither Phase 2 nor the P1.6 dashboard was
   visible to anyone opening the link.
 - Acceptance criteria:
@@ -317,7 +317,14 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
     restating it; the full reasoning moved to `docs/CASE_STUDY.md`.
   - User can explain leakage, the split strategy and the chosen metrics. **Pending** — spoken
     checkpoint, not a file.
-  - Reviewer agent has no unresolved blockers. **Pending**.
+  - Reviewer agent has no unresolved blockers. **Met** — the pass was run before merging, not
+    after. It returned two blockers, both in the README quickstart: a documented command that
+    destroyed the committed 208-week fixture (and a false "byte-for-byte" determinism claim), and a
+    stale "expected: exactly 4 data-quality issues" where the real number is 5. Both were verified
+    independently (reading both generator scripts and the CSV date range; running
+    `scripts/run_ingestion.py` → `Total issues: 5`) and fixed, along with six should-fix findings
+    and three observations — the full list is in `docs/SESSION_LOG.md`. No finding was accepted
+    without checking it first.
 - Delivered in this task:
   - Documentation figures consolidated to one home each (`docs/BUSINESS_RULES.md` §4.5 for the
     Phase 1 KPIs, `docs/FORECAST_EXPERIMENT.md` §7 for every forecast and scenario figure), and two

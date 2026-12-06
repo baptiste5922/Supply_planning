@@ -108,7 +108,13 @@ richer history, also reproduced identically across two independent re-executions
 `docs/FORECAST_EXPERIMENT.md` fixes, before any model is built: target (`units_sold`), grain
 (`product_id` x `week_start_date`), horizon (13 weeks, the business planning horizon), and a
 chronological **rolling-origin backtest** (`src/supply_planning/forecasting/split.py`) — never a
-random shuffle of weeks. Found and disclosed a gap between business intent and the actual data:
+random shuffle of weeks.
+
+> **Dated snapshot — written against the 30-week fixture.** Both facts below were superseded by
+> P2.6: the history is now 208 weeks and the backtest produces 8 non-overlapping folds
+> (104-195 training weeks each). Kept because the gap it names is what motivated P2.6.
+
+Found and disclosed a gap between business intent and the actual data:
 `docs/BUSINESS_RULES.md` assumed ~3 years of history to estimate seasonality; the real sample
 only covers 30 weeks, so no annual seasonality can be estimated or validated from it. On this
 fixture the backtest produces exactly **5 folds** (13-17 training weeks each, always followed by

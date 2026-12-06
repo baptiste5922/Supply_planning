@@ -203,9 +203,11 @@ PI_{s,t} = PI_{s,t-1} + R_{s,t} - D_{s,t}      for t = 1..13
 
 ### 4.5 What these KPIs evaluate to on the committed fixture
 
-**This table is the single home for the Phase 1 validation figures.** `README.md`,
-`docs/ROADMAP.md` and `docs/POWER_BI_REPORT.md` link here rather than restating them, so there is
-one number to keep true instead of three copies to keep in sync. Re-derived from the `analytics`
+**This table is the maintained home for the Phase 1 validation figures**: if a number here and a
+number elsewhere disagree, this one is right and the other is stale. `README.md` quotes the four
+headline values because a showcase that makes a reader open a second file to learn the result is a
+worse showcase; `docs/ROADMAP.md` links here instead of restating them, and
+`docs/POWER_BI_REPORT.md` §3.4 is explicitly a dated snapshot of one earlier validation run. Re-derived from the `analytics`
 schema on 2026-12-06 (P2.9); planning origin `2026-05-04`, 120 SKUs.
 
 | KPI | Value | Reading |

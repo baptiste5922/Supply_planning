@@ -166,11 +166,11 @@ a copy.
 
 | Data domain | Phases 1–2 (source of truth) | Phase 3 (source of truth) | Conflict rule |
 |---|---|---|---|
-| Product catalogue, families, SKU attributes | `data/sample/products.csv` | **Odoo** `product.product` | Odoo wins. The ERP is where a product is created operationally. |
+| Product catalogue, families, SKU attributes | `data/sample/product.csv` | **Odoo** `product.product` | Odoo wins. The ERP is where a product is created operationally. |
 | Calendar / ISO weeks | Generated in Python, deterministic | unchanged | Never sourced from an ERP; it is a derived dimension. |
 | Sales / demand actuals | Synthetic generator (P1.3) | **Odoo** sales documents if modelled, else generator | The ERP wins where it exists; the generator is explicitly labelled synthetic. |
 | On-hand and allocated stock | `data/sample/inventory_snapshot.csv` | **Odoo** `stock.quant` | Odoo wins. Physical stock is an operational fact; analytics must never "correct" it. |
-| Purchase orders, promised and actual receipt dates | `data/sample/purchase_orders.csv` | **Odoo** `purchase.order.line` | Odoo wins. |
+| Purchase orders, promised and actual receipt dates | `data/sample/purchase_order_line.csv` | **Odoo** `purchase.order.line` | Odoo wins. |
 | Supplier lead time, MOQ | `docs/BUSINESS_RULES.md` assumptions, exposed in configuration | Configuration still wins unless Odoo holds a maintained value | Documented as an assumption (`ASM-04`, `ASM-07`); configuration is the producer because Odoo demo data has no credible lead times. |
 | Warehouse capacity | Configuration (`ASM-05`) | unchanged | Not an ERP concept here; stays an explicit assumption. |
 | Safety stock, service targets, tolerances | Configuration (`ASM-03`, `ASM-06`, `ASM-08`) | unchanged | Planning parameters belong to the planning system, not to the ERP. |

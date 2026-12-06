@@ -2,6 +2,9 @@ name: CI
 
 # Every push and every pull request. The suite is fast (under 5 seconds) and
 # needs no services, so there is no reason to run it on a subset of branches.
+# A same-repo pull request therefore runs it twice; that is accepted rather than
+# optimised away, because dropping `pull_request` would leave pull requests from
+# forks — the ones that most need checking — with no run at all.
 on:
   push:
   pull_request:

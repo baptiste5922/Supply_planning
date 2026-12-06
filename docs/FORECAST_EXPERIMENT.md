@@ -187,7 +187,7 @@ resolves:
 | Weak spot | Current state | Diagnosed cause |
 |---|---|---|
 | `was_stocked_out=True` weeks (3.9% of rows) | R² = **−1.48** (worse than predicting the mean) | Structural: the *evaluation target itself* is a censored (understated) number for these weeks — fixing the model cannot fix what it is graded against, see §4. |
-| `PACK` family (2,080 rows, mean demand 6.35 units — the lowest-volume family) | R² = **0.27**, far below `NUTRI`'s 0.81 | Not censoring (checked directly — P2.7's fix left this family's R² flat, 0.26→0.27). Most likely low signal-to-noise at low volume: a handful of units of noise is a much larger share of a 6-unit mean than a 26-unit one (`NUTRI`). Not yet confirmed beyond this hypothesis. |
+| `PACK` family (2,080 rows, mean demand 6.35 units — the lowest-volume family) | R² = **0.27**, far below `NUTRI`'s 0.81 | Not censoring (checked directly — P2.7's fix left this family's R² flat, 0.26→0.27). Low signal-to-noise at low volume: a handful of units of noise is a much larger share of a 6-unit mean than a 26-unit one (`NUTRI`). **Since confirmed directly** — §7.4. |
 | 25 of 120 products (~21%) | Negative R² even for the best overall model | Overlaps partly with `PACK`, partly with a few erratic SKUs in other families (e.g. `APPAREL-002`, R² ≈ 0.02 before P2.7). One global model does not fit every SKU's actual demand pattern equally well — tested in §7.3, which helps but does not close it. |
 
 ### 7.2 Does a better forecast change the purchasing decision?
@@ -228,17 +228,64 @@ independently rediscovered the weak spot §7.1 diagnosed. But on PACK, while all
 **0 of 20 reach a positive R²** either way. Model choice is not PACK's root cause; low
 signal-to-noise at a 6-unit mean remains the better explanation.
 
-### 7.4 Possible trajectories (not yet decided or implemented)
+### 7.4 `PACK` is structureless, and what that implies for safety stock
+
+Everything above treats `PACK`'s R² as a model-quality problem. An ad-hoc exploration after P2.8
+(`notebooks/PACK_exploration.ipynb`) looked at the raw series instead, and the four measurements
+contradict the assumption that put Croston in the candidate set for it:
+
+| Measured on `PACK` | Value | What it rules out |
+|---|---|---|
+| Share of zero SKU-weeks | **2.2 %**, median gap between sales 1 week | Not intermittent demand — so an intermittent-demand method was never the right tool |
+| Coefficient of variation, per SKU | **0.25–0.55** (every SKU) | Not "erratic" by the usual CV > 1 rule |
+| Pooled linear fit, `units_sold ~ time` | R² = **0.0007** | No trend to extrapolate |
+| ACF, every lag to 52 (lag 52 itself: 0.016) | Inside the ±0.136 white-noise band | No autocorrelation, and **no annual cycle** — the one thing `holt_winters_52` wins on elsewhere |
+
+That makes `PACK` look like noise around a stable, SKU-specific mean. Tested directly with
+`models.mean_forecast` (the training window's own mean, repeated) on `PACK` only, keeping
+`holt_winters_52` everywhere else: pooled MAE **2.014 → 1.648**, and every `PACK` SKU's R² moves
+from the −0.26…−0.82 range to roughly **−0.001…−0.12**. None cross into positive territory — and
+that is the *expected signature of the hypothesis being true*, not a failure of it: `r_squared`'s
+total-sum-of-squares uses each 13-week test fold's own realised mean while the forecast uses the
+training window's mean, so on genuinely structureless data the two differ by ordinary short-sample
+noise and R² scatters around zero rather than landing reliably positive.
+
+**The decision-relevant consequence** (`planning/safety_stock.py`,
+`notebooks/safety_stock_recommendation.ipynb`): if a series has no learnable structure, the lever
+left is not a better model but a correctly-sized buffer. Sizing safety stock from each family's
+measured forecast-error spread — `SS = z × residual_std × √lead_time_weeks`, `z = 1.65` (`ASM-08`)
+— against the current flat `ASM-03` rule gives a result that inverts the intuition that motivated
+the question:
+
+| Family | `ASM-03` today | Measured recommendation | Change | Why |
+|---|---|---|---|---|
+| `NUTRI` | 2.0 weeks | **0.61 weeks** | −553 units | The family `holt_winters_52` explains *best* (R² 0.814) is the most over-protected: most of its variability is predictable season, leaving little unpredictable residual to buffer |
+| `APPAREL` | 3.0 weeks | 1.45 weeks | −606 units | Same mechanism, milder |
+| `FOOT` | 3.0 weeks | 1.99 weeks | −605 units | Same mechanism, milder |
+| `PACK` | 2.0 weeks | 1.46 weeks | −84 units | The **smallest** proportional cut, despite by far the worst R²: with no trend or season to explain away, its residual spread is close to its raw demand spread, so the flat rule was already nearer to right here than anywhere else |
+
+All four families are currently over-protected, not just `PACK`. The usable lesson is that "it is
+noisy, so give it more safety stock" is the wrong framing: what matters is a family's *residual*
+variance relative to what its flat assumption already assumed, and a family that is easy to
+forecast can be more over-protected by a one-size-fits-all rule than a family that is hard to
+forecast.
+
+**Not applied.** `assumptions.DEFAULT_ASSUMPTIONS`, `planning/run.py` and
+`forecasting/scenarios.py` all still use the flat `ASM-03` value — scope confirmed with the user,
+and recorded as a candidate task in `docs/ROADMAP.md`. These numbers are a recommendation that has
+been measured, not a change that has been made.
+
+### 7.5 Possible trajectories (not yet decided or implemented)
 
 Each of these is a real option with a real trade-off — listed here to decide from deliberately,
 not to imply any of them is already planned beyond what `docs/ROADMAP.md` records.
 
-- **Family- or volume-tiered modelling.** A narrower version of P2.8: instead of a full per-SKU
-  champion search, test whether a method built for low-count series (Croston is already in the
-  candidate set; a zero-inflated or count-specific model is not) does better specifically for
-  `PACK` and other low-volume SKUs, while leaving `holt_winters_52` as the default elsewhere.
-  Smaller in scope than P2.8, could be a first, cheaper step before a full per-SKU search.
-  Untested — presented as a hypothesis, not a result.
+- **Family-tiered modelling — partly done, see §7.4.** The mixed construction this bullet used to
+  propose as untested (one method for `PACK`, `holt_winters_52` elsewhere) has since been built and
+  measured with `mean_forecast`. What remains genuinely untested is a *count-specific* model
+  (zero-inflated Poisson or similar) for the low-volume families, and whether the tiering should be
+  by family or by measured volume. §7.4's result argues the remaining upside is small: on a series
+  with no trend, season or autocorrelation, no model beats the mean by much.
 - **True demand-uncensoring for the evaluation target.** Would directly address the first weak
   spot (not just the training input, which P2.7 already fixed). Deliberately **not** pursued:
   §4 already rules this out for the evaluation target specifically — there is no price/promotion

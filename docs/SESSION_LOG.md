@@ -1574,7 +1574,7 @@ Append one entry after each meaningful working session. Keep entries concise and
   start of the session: make the repository legible and credible to an industrial recruiter
   (production / supply-chain planning) *before* Phase 3 starts. Six gaps were identified against
   that objective before any edit — the single largest being that **the public GitHub repository was
-  10 commits behind** (`origin/main` at `b6790c2`, end of P1.7): the whole of Phase 2 and the P1.6
+  20 commits behind** (`origin/main` at `b6790c2`, end of P1.7): the whole of Phase 2 and the P1.6
   Control Tower dashboard were invisible to anyone opening the link.
 - **Implemented, in order:**
   - **Documentation figures consolidated** (committed from the previous session's uncommitted work,
@@ -1644,3 +1644,69 @@ Append one entry after each meaningful working session. Keep entries concise and
 - **Next task:** P3.1 — Odoo data and API basics. Before that, two P2.9 acceptance criteria are
   still open by design: the spoken checkpoint (leakage, split strategy, metrics) and the reviewer
   agent pass.
+
+#### Reviewer pass on P2.9, and what it found (same session)
+
+The P2.9 acceptance criterion "reviewer agent has no unresolved blockers" was run before merging,
+not after. It returned **two blockers, both in the README quickstart, both falsifiable by a reader
+in under a minute** — and both were verified independently before being accepted:
+
+1. **README step 5 destroyed the committed fixture, and its "byte-for-byte" claim was false.**
+   `scripts/generate_sample_data.py` is pinned to `SAMPLE_START_DATE = 2026-03-02` and
+   `SAMPLE_WEEK_COUNT = 30`, but the committed fixture spans **2022-10-03 → 2026-09-27 (208
+   weeks)**: it is that script *followed by* `scripts/generate_demand_history_extension.py`, which
+   the README never mentioned. Running the documented command therefore overwrote `calendar.csv`
+   and `demand_actual.csv` with the 30-week window — deleting the annual cycle that
+   `seasonal_naive`, `holt_winters_52` and every `docs/FORECAST_EXPERIMENT.md` §7 figure depend on,
+   in tracked files. Confirmed by reading both scripts and the CSV date range. The "byte-for-byte"
+   claim is additionally impossible by construction: `generator/run.py` writes
+   `extracted_at=datetime.now(tz=UTC)` and `load_id=uuid4()` into every row, and the committed
+   `demand_actual.csv` proves it — it carries **two** distinct `load_id`s, one per script. Fixed by
+   replacing the step with a "Regenerating the fixture" section that documents both scripts, the
+   consequence of running only the first, and exactly which columns are and are not deterministic.
+2. **"Expected: exactly 4 data-quality issues" was stale; the real number is 5.** Verified by
+   actually running `scripts/run_ingestion.py` rather than by reasoning: **Total issues: 5** — two
+   missing SKU-weeks (`APPAREL-001` at `2026-02-23` *and* `2026-09-21`), one negative available
+   stock, one rejected purchase-order line, one capacity overload. The "4" dated from a P1.4-era
+   run on the 30-week fixture, before P2.6 injected the second missing week. The README now lists
+   all five explicitly, so the check is self-describing.
+
+Also fixed from the same review:
+
+- `docs/FORECAST_EXPERIMENT.md` §7 claimed to be the single home for every forecast figure while
+  the `p2.8b` results merged earlier in this session lived only in this log and two notebooks — and
+  §7.4 called "a method built for low-count series for `PACK`, `holt_winters_52` elsewhere"
+  *untested* when `notebooks/PACK_exploration.ipynb` had built and measured exactly that. New §7.4
+  now carries the four `PACK` structure measurements, the `mean_forecast` result (pooled MAE
+  2.014→1.648, per-SKU R² −0.26…−0.82 → −0.001…−0.12) and the safety-stock comparison table; §7.1's
+  PACK row no longer says "not yet confirmed"; the old §7.4 bullet is rewritten to name what
+  genuinely remains untested (a count-specific model).
+- `docs/BUSINESS_RULES.md` §4.5 asserted that `README.md` links to it rather than restating its
+  four values, which the restructured README does not do. Reworded to "maintained home" with the
+  tie-break rule stated, instead of claiming a duplication that exists does not.
+- `docs/CASE_STUDY.md`'s P2.2 section stated in the present tense that the sample "only covers 30
+  weeks" and yields "exactly 5 folds" — superseded by P2.6, and unlabelled, against that file's own
+  rule that superseded figures carry a snapshot label. Labelled.
+- `docs/ARCHITECTURE.md` cited `data/sample/products.csv` and `data/sample/purchase_orders.csv`;
+  the files are `product.csv` and `purchase_order_line.csv`.
+- `CLAUDE.md` still named Salomon/Amer Sports in its disclaimer, the one place the repositioning
+  missed. Generalised to "any real company's internal systems".
+- `docker-compose.yml`: the healthcheck queried `fct_forecast_backtest`, which `sql/007` creates
+  **first**, so the container could report healthy on an incomplete schema — now queries
+  `fct_replenishment_scenario`, which it creates last. The port is also now published on
+  `127.0.0.1` only, since the password in the file is a placeholder.
+- `docs/DATA_DICTIONARY.md` §9 now records that `mean` is deliberately absent from the `model`
+  `CHECK` even though `models.mean_forecast` exists — adding persistence to the notebook that uses
+  it fails on the constraint, which is worth knowing in advance.
+- **A corrupt git ref**: `.git/refs/remotes/origin/main` was unreadable (a 41-byte file that timed
+  out on read), so every `git log --all` warned about a broken ref and the remote could not be
+  compared against. Deleted and refetched — fully reconstructible data. That also corrected a
+  number stated earlier in this entry: `main` is **20** commits ahead of `origin/main`, not 10;
+  the first count was read off a truncated `git log` listing.
+
+What the review verified clean, and is therefore worth trusting: an AST comparison of all 51
+changed Python files found that every difference from the repo-wide `ruff format` is an import
+rename/reorder, the `pd.Timedelta` unit change, or line wrapping — no behaviour change; all five
+`zip(..., strict=True)` sites were property-tested across 360 model × series-length × horizon
+combinations with zero length mismatches; and every published figure was re-derived independently
+from the fixture and the `analytics` schema, matching to the digit.

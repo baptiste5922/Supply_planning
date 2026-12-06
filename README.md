@@ -95,7 +95,8 @@ python -m pytest                   # expected: 184 passed
 
 # 4. A PostgreSQL database. Either start the one this repo defines...
 docker compose up -d               # postgres:17 on port 5433, sql/*.sql applied on first start
-cp .env.example .env               # defaults already match the container
+cp -n .env.example .env            # defaults already match the container; -n so an
+                                   # existing .env of yours is never overwritten
 
 #    ...or use a local PostgreSQL instead, creating the role, database and schema by hand:
 #    createuser --login --pwprompt supply_planning_app
@@ -103,29 +104,50 @@ cp .env.example .env               # defaults already match the container
 #    for f in sql/*.sql; do psql -d supply_planning_lab -U supply_planning_app -f "$f"; done
 #    then edit .env with your own host/port/password (never commit it)
 
-# 5. (Optional) Regenerate the synthetic fixture — deterministic, reproduces
-#    data/sample/*.csv byte-for-byte
-python scripts/generate_sample_data.py --preset sample
-
-# 6. Ingestion: data/sample/ -> raw -> clean -> analytics, logging row counts
-#    and every data-quality issue found (expected: exactly 4, listed in
-#    data/sample/README.md)
+# 5. Ingestion: data/sample/ -> raw -> clean -> analytics, logging row counts
+#    and every data-quality issue found (expected: exactly 5 — see below)
 python scripts/run_ingestion.py
 
-# 7. Planning KPIs: the projected-inventory recurrence for every product,
+# 6. Planning KPIs: the projected-inventory recurrence for every product,
 #    written to analytics.fct_projected_inventory
 python scripts/run_planning.py
 
-# 8. (Optional) Re-run any Phase 2 notebook headlessly — each one is
-#    reproducible: two independent runs produce identical findings
-jupyter nbconvert --to notebook --execute --output p2_1_demand_eda.ipynb notebooks/p2_1_demand_eda.ipynb
-jupyter nbconvert --to notebook --execute --output p2_3_baseline_vs_statistical.ipynb notebooks/p2_3_baseline_vs_statistical.ipynb
-jupyter nbconvert --to notebook --execute --output p2_4_replenishment_scenarios.ipynb notebooks/p2_4_replenishment_scenarios.ipynb
+# 7. (Optional) Re-run any analysis notebook headlessly. Each is reproducible:
+#    two independent runs produce identical findings. The first three write the
+#    tables the forecasting dashboard reads
+for nb in p2_1_demand_eda p2_3_baseline_vs_statistical p2_4_replenishment_scenarios \
+          p2_8_champion_model_selection PACK_exploration safety_stock_recommendation; do
+  jupyter nbconvert --to notebook --execute --output "$nb.ipynb" "notebooks/$nb.ipynb"
+done
 
-# 9. The dashboards. The Control Tower page reads live from the tables steps 6
-#    and 7 wrote; the forecasting page reads the tables step 8 wrote
+# 8. The dashboards. The Control Tower page reads live from the tables steps 5
+#    and 6 wrote; the forecasting page reads the tables step 7 wrote
 streamlit run dashboard/app.py
 ```
+
+**The five data-quality issues step 5 reports** are the fixture's deliberately planted edge cases,
+and the exact list is the check that ingestion works: two missing SKU-weeks (`APPAREL-001` at
+`2026-02-23` and `2026-09-21`), one negative available stock (`APPAREL-003`, allocated 24 >
+on-hand 20), one rejected purchase-order line (`PO-00001`, missing promised receipt date) and one
+capacity overload (`FOOT`, week of 2026-06-15, 3 852 > 3 150 pieces). `data/sample/README.md`
+documents all seven planted edge cases, of which these five are the ones ingestion must flag.
+
+### Regenerating the fixture — read this before running the generator
+
+`data/sample/` is committed and does **not** need regenerating to run anything above. It is also
+not the output of a single command: it is `scripts/generate_sample_data.py --preset sample`
+(30 weeks from 2026-03-02) **followed by** `scripts/generate_demand_history_extension.py`, which
+prepends the earlier history and takes the fixture to 208 weeks (2022-10-03 → 2026-09-27). Running
+only the first script **overwrites `calendar.csv` and `demand_actual.csv` with the 30-week window**,
+which silently removes the annual cycle every seasonality figure in
+[`docs/FORECAST_EXPERIMENT.md`](docs/FORECAST_EXPERIMENT.md) §7 depends on — `seasonal_naive` and
+`holt_winters_52` stop being computable at all. Run both, in order, or neither.
+
+The *business* columns are deterministic: the generator is seeded, so re-running it reproduces
+every `units_sold`, quantity and date exactly. The ingestion-metadata columns are not —
+`extracted_at` is the wall clock and `load_id` a fresh UUID on every run
+(`src/supply_planning/generator/run.py`), by design, so that a loaded row can always be traced to
+the run that produced it. The committed CSVs therefore carry two `load_id`s, one per script.
 
 <details>
 <summary>macOS + Python 3.14: <code>ModuleNotFoundError: No module named 'supply_planning'</code> after step 2</summary>

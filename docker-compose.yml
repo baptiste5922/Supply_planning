@@ -27,14 +27,19 @@ services:
       POSTGRES_PASSWORD: change_me_locally
       POSTGRES_DB: supply_planning_lab
     ports:
-      - "5433:5432"
+      # Bound to the loopback interface on purpose: the password below is a
+      # placeholder, and a guessable-password database has no business being
+      # reachable from the rest of the network.
+      - "127.0.0.1:5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      # `pg_isready` alone returns true before the init scripts have finished,
-      # so the check also requires the last schema object to exist.
-      test: ["CMD-SHELL", "pg_isready -U supply_planning_app -d supply_planning_lab && psql -U supply_planning_app -d supply_planning_lab -c 'SELECT 1 FROM analytics.fct_forecast_backtest LIMIT 1' >/dev/null 2>&1"]
+      # `pg_isready` alone returns true before the init scripts have finished, so the
+      # check also requires the object the LAST init script creates last
+      # (sql/007 creates fct_forecast_backtest first, fct_replenishment_scenario last)
+      # — querying the first one would report healthy on an incomplete schema.
+      test: ["CMD-SHELL", "pg_isready -U supply_planning_app -d supply_planning_lab && psql -U supply_planning_app -d supply_planning_lab -c 'SELECT 1 FROM analytics.fct_replenishment_scenario LIMIT 1' >/dev/null 2>&1"]
       interval: 5s
       timeout: 5s
       retries: 20
