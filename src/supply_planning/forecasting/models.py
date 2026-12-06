@@ -27,6 +27,27 @@ def naive_forecast(train: pd.Series, horizon: int) -> np.ndarray:
     return np.full(horizon, float(train.iloc[-1]))
 
 
+def mean_forecast(train: pd.Series, horizon: int) -> np.ndarray:
+    """Repeat the training window's own mean across the whole horizon
+    (the classic "average method" baseline).
+
+    Added to test a specific hypothesis raised by `notebooks/PACK_exploration.ipynb`:
+    `PACK` shows no linear trend (R² ≈ 0.0007), no detectable autocorrelation at any
+    lag including the 52-week seasonal one, and is not actually intermittent (97.9%
+    of consecutive weeks both have sales) - it looks like noise around a stable,
+    SKU-specific mean. Every other model here assumes some structure that exploration
+    found no evidence of on `PACK` specifically: `holt`/`holt_winters_52` extrapolate a
+    trend/season that is not there, `naive` anchors on one (noisy) last observation
+    instead of averaging it away, and `croston` assumes zero weeks are the norm. If
+    `PACK` truly is close to white noise, the training mean is the best constant
+    forecast available, and - unlike `naive`'s single last value - it is exactly the
+    reference point P2.3's own R² is measured against (`metrics.r_squared`'s TSS term),
+    so a correct mean forecast should push `PACK`'s R² towards 0 rather than leaving it
+    deeply negative.
+    """
+    return np.full(horizon, float(train.mean()))
+
+
 def seasonal_naive_forecast(
     train: pd.Series, horizon: int, *, season_length: int = 52
 ) -> np.ndarray:

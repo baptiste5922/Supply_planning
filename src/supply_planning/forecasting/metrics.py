@@ -54,11 +54,23 @@ def r_squared(actual: np.ndarray, forecast: np.ndarray) -> float:
     return float(1 - rss(actual, forecast) / total_variance)
 
 
+def residual_std(actual: np.ndarray, forecast: np.ndarray) -> float:
+    """Sample standard deviation (`ddof=1`) of `actual - forecast`, around
+    the residual's *own* mean - not RMSE, which is the root mean *squared*
+    error around zero and so conflates a systematic bias with unpredictable
+    spread. Added for safety-stock sizing (`planning/safety_stock.py`): a
+    safety buffer should cover the random, unpredictable part of forecast
+    error, not a correctable average miss - `residual_std` isolates that,
+    `rmse` does not."""
+    return float(np.nanstd(_errors(actual, forecast), ddof=1))
+
+
 _METRICS = {
     "mae": mae,
     "rmse": rmse,
     "mse": mse,
     "rss": rss,
+    "residual_std": residual_std,
     "r_squared": r_squared,
 }
 

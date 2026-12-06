@@ -5,7 +5,7 @@ import math
 import pandas as pd
 import pytest
 
-from supply_planning.forecasting.metrics import mae, mse, r_squared, rmse, rss, summarize_errors
+from supply_planning.forecasting.metrics import mae, mse, r_squared, residual_std, rmse, rss, summarize_errors
 
 
 def test_mae_hand_calculated():
@@ -37,6 +37,16 @@ def test_r_squared_is_zero_when_forecast_is_the_mean():
 
 def test_r_squared_is_nan_for_a_constant_actual_series():
     assert math.isnan(r_squared([0, 0, 0, 0], [1, 2, 3, 4]))
+
+
+def test_residual_std_ignores_a_constant_bias():
+    # errors are [2, 2, 2] - a perfectly systematic, constant miss, zero spread.
+    assert residual_std([3, 4, 5], [1, 2, 3]) == pytest.approx(0.0)
+
+
+def test_residual_std_hand_calculated():
+    # errors = [0, -2, 2] -> sample std (ddof=1) of [0, -2, 2]
+    assert residual_std([1, 2, 3], [1, 4, 1]) == pytest.approx(2.0)
 
 
 def test_summarize_errors_groups_correctly():
