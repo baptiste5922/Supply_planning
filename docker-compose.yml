@@ -1,0 +1,39 @@
+# PostgreSQL for the demo, so the repository can be run from a clean clone
+# without installing a local server.
+#
+# Port 5433, not 5432: a developer machine often already runs PostgreSQL on the
+# default port for other work, and silently connecting to the wrong server is
+# worse than failing to connect. The same choice is documented in .env.example.
+#
+# sql/ is mounted into the image's init directory: on the FIRST start of an
+# empty volume, PostgreSQL applies every file there in alphabetical order, which
+# the 001_… → 007_… prefixes already make correct. The files contain no
+# CREATE ROLE or GRANT — the role below owns everything — so they apply as-is,
+# exactly like the manual `psql -f` loop the README documents as the alternative.
+#
+# To re-apply the schema from scratch:  docker compose down -v && docker compose up -d
+# (-v destroys the volume and therefore all loaded data — that is the point.)
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: supply_planning_db
+    environment:
+      POSTGRES_USER: supply_planning_app
+      POSTGRES_PASSWORD: change_me_locally
+      POSTGRES_DB: supply_planning_lab
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # `pg_isready` alone returns true before the init scripts have finished,
+      # so the check also requires the last schema object to exist.
+      test: ["CMD-SHELL", "pg_isready -U supply_planning_app -d supply_planning_lab && psql -U supply_planning_app -d supply_planning_lab -c 'SELECT 1 FROM analytics.fct_forecast_backtest LIMIT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  pgdata:
