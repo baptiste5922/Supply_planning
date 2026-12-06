@@ -1311,3 +1311,78 @@ Append one entry after each meaningful working session. Keep entries concise and
   P2.7 numbers (the old 30-week negative-R² finding, `seasonal_periods=4`, and the pre-P2.7
   order-quantity ranking) - left uncorrected, those would have directly contradicted the P2.6/P2.7
   sections just above them in the same file.
+
+### 2026-12-06 — P2.8: per-product ("champion") model selection
+
+- **Design decided with the user before any code**, resolving P2.7's open question: picking the
+  lowest-MAE model per SKU on the same folds that then score it is a different kind of leakage
+  (selection leakage) than this module's existing temporal-leakage safeguards. Agreed scheme:
+  **nested, leave-one-fold-out** - for each of the 8 rolling-origin folds, the champion per SKU is
+  chosen using only the other 7 folds, then scored only on the fold held out from that choice, so
+  every fold gets a turn as the honest, never-seen-during-selection test.
+- **Candidate pool reduced from 7 to 4 models** (`holt_winters_52`, `holt`, `croston`, `naive`),
+  confirmed with the user: an exploratory per-SKU win-count pass (direct read of the already-
+  persisted `analytics.fct_forecast_backtest`, no model refit) showed `seasonal_naive`,
+  `holt_winters_4` and `polynomial` are never the lowest-MAE model on more than a handful of SKUs
+  and never on `PACK`. Dropping them is a legibility scope cut, not a compute saving - nested
+  selection re-slices the existing table regardless of pool size, it never refits a model.
+- **New module**: `src/supply_planning/forecasting/champion_selection.py`
+  (`_select_champion_per_product`, `nested_champion_backtest`) - reuses `metrics.summarize_errors`
+  for the inner per-fold selection step rather than recomputing group-wise MAE from scratch.
+- **Tests**: `tests/test_champion_selection.py`, 4 tests. The central one constructs two models
+  that are each *perfect on one fold and bad on the other*, then asserts the model selected for a
+  held-out fold is the one that was bad *on that very fold* but good on the other - the only way
+  to prove the held-out fold's own error never leaked into its own selection. Also covers: every
+  fold gets a turn, selection is independent per product, and a candidate that is always `NaN` in
+  the selection pool is never picked (`idxmin` skipping `NaN` rather than erroring).
+- **Checks run and actual results:**
+  - `python -m pytest` (`PYTHONPATH=src`) → **171 passed** (167 pre-existing + 4 new), 0 failures.
+    (The previous session's attempt to run the suite live had hung and was killed without a root
+    cause found - today's clean run strongly suggests that was an environment issue, most likely
+    `PYTHONPATH` or the dev Postgres instance's non-default port 5433, not a real test failure.)
+  - `jupyter nbconvert --to notebook --execute --inplace` on the new
+    `notebooks/p2_8_champion_model_selection.ipynb` - ran clean after adding the same
+    `sys.path.insert` cell every other notebook in this repo already needs (the kernel's `cwd` is
+    `notebooks/`, so `src/` is not importable without it - caught immediately by the first
+    execution attempt failing with `ModuleNotFoundError`).
+  - **Real result, overall (nested vs. always `holt_winters_52`):** MAE 2.589→**2.536**,
+    RMSE 3.671→**3.628**, R² 0.852→**0.856** - a modest, honestly-measured improvement, not
+    inflated by selection leakage.
+  - **Real result, selection behaviour:** of 960 (fold, product) decisions, 786 still pick
+    `holt_winters_52`, 99 pick `holt`, 74 pick `croston`, 1 picks `naive` - the 174 switches
+    (18%) are almost entirely concentrated on `PACK`, consistent with `holt_winters_52` never
+    winning there even in the earlier exploratory (leakage-unsafe) pass.
+  - **Real result, `PACK` family (the specific test this task was designed for):** pooled R²
+    0.270→**0.481**; nested selection improves the R² of **every one of the 20 `PACK` SKUs**
+    over always-`holt_winters_52`; but **0/20 reach a positive R² either way**. Model choice helps
+    `PACK` but is not its root cause - confirms and extends P2.7's finding (which already ruled
+    out stockout censoring as the cause) rather than reversing it.
+  - 0/12,480 held-out forecasts came back `NaN` - the reduced pool's `naive` always being usable
+    meant selection never ran out of a viable candidate.
+- **Concepts learned:** why choosing a model and scoring that choice are two different operations
+  that must never share the same held-out data, even when the underlying forecasts themselves are
+  already leakage-safe (P2.1-P2.7) - selection leakage is a property of the *choice*, not of any
+  individual model's fit; why a nested/leave-one-fold-out scheme is the natural extension of the
+  rolling-origin discipline already used everywhere else in this module, just applied one level
+  up (to model choice instead of model fitting); why "it helped on every SKU in the segment we
+  care about" and "it solved the segment's underlying problem" are different, separately
+  reportable claims - both are true here, but only the first one.
+- **Known limitations / decisions:** `PACK`'s weakness remains unresolved after P2.6
+  (extended history), P2.7 (censoring correction) and now P2.8 (per-SKU model choice) - three
+  different, honestly-tested hypotheses, three "helped a little, didn't fix it" results. No
+  further investigation is planned within Phase 2; `docs/FORECAST_EXPERIMENT.md` §7's own
+  "accepting the current state" trajectory is the de facto outcome for `PACK`, to be stated
+  plainly rather than implied. No new persisted table or dashboard tab was added for this task -
+  the notebook and this log are the deliverable, consistent with the roadmap's P2.8/P2.9
+  acceptance criteria, which require neither.
+- **Next task:** P2.9 - publish and explain the Phase 2 milestone (README validation-design
+  write-up already extended with P2.8's section; still needed: a pass confirming the user can
+  explain leakage/split/metrics unprompted, and a reviewer-agent pass with no unresolved
+  blockers), per `docs/ROADMAP.md`. Separately, the user asked to close P1's BI deliverable with
+  Streamlit rather than Power BI Desktop/Service (both blocked for environmental reasons,
+  `docs/SESSION_LOG.md`'s P1.6 entries) while keeping the Power BI requirements documented in
+  place for later - not yet actioned, P2 was prioritised first at the user's explicit request.
+- **Question I can now answer without AI:** why picking the best-scoring option using the same
+  data you then report that score on is a form of leakage even when every individual score was
+  computed correctly and without any temporal leakage at all.
+
