@@ -1386,3 +1386,80 @@ Append one entry after each meaningful working session. Keep entries concise and
   data you then report that score on is a form of leakage even when every individual score was
   computed correctly and without any temporal leakage at all.
 
+### 2026-12-06 — Ad hoc: PACK exploration, and a data-driven safety stock recommendation
+
+- **Trigger**: user asked, after P2.8, to actually look at the raw `PACK` data rather than keep
+  comparing models - "comment se répartit la donnée, est-elle linéaire ou pas". A second request
+  followed: wire `safety_stock_weeks` to measured variance for `PACK`, then generalise to every
+  family, moving "from making graphs to decision support."
+- **`notebooks/PACK_exploration.ipynb`** (new): per-SKU CV and `pct_zero_weeks`, pooled
+  distribution, representative time series, a pooled linear fit (`units_sold ~ time`), an ACF,
+  and inter-demand-interval distribution. **Real findings, all contrary to the assumption that
+  motivated trying Croston on `PACK` in the first place**: only 2.2% of `PACK` SKU-weeks are
+  zero (median gap between sales = 1 week - not actually intermittent); CV is 0.25-0.55 for every
+  `PACK` SKU (not "erratic" by the usual CV>1 rule); pooled linear-fit R² = 0.0007 (no trend);
+  ACF at every lag up to 52, including lag 52 itself (0.016), falls inside or at the edge of the
+  ±0.136 95% white-noise band for a series this length (no detectable autocorrelation, no annual
+  cycle). Working hypothesis: `PACK` looks like noise around a stable, SKU-specific mean.
+- **Tested that hypothesis** by adding `models.mean_forecast` (new, tested) and re-backtesting
+  `PACK` with it instead of any of the P2.8 candidates, keeping `holt_winters_52` everywhere
+  else. **Real result**: every `PACK` SKU's R² moves from the −0.26..−0.82 range to roughly
+  −0.001..−0.12 - an order of magnitude closer to zero, pooled MAE 2.014→**1.648** - but none
+  cross into positive territory. Explained why that is itself the expected signature of the
+  hypothesis being true, not a failure of it: `r_squared`'s TSS uses each 13-week test fold's own
+  *realized* mean, while the forecast uses the *training* window's mean - on genuinely
+  structureless data the two differ by ordinary short-sample noise, so R² scatters around zero
+  rather than landing reliably positive.
+- **Design decided with the user before any code** for the follow-up ask (generalising to all
+  families): service level `z=1.65` (95%, flat across families) and scope limited to a new,
+  standalone module - no change to `planning/run.py` (P1.5, DONE), `forecasting/scenarios.py`,
+  or the historical-data generator. This resolves a gap `ASM-08` ("service level target") had
+  carried since it was first registered: specified in `docs/BUSINESS_RULES.md` but, per a grep of
+  `src/` done in an earlier session, never wired into any computation at all.
+- **New code**: `metrics.residual_std` (sample std of `actual - forecast` around its own mean,
+  not RMSE - isolates the unpredictable part of forecast error from a systematic bias, which is
+  what a safety buffer should cover) and `planning/safety_stock.py`
+  (`recommend_safety_stock`) - pure function, `SS_units = z × residual_std × √lead_time_weeks`,
+  compared row-by-row against each family's current flat `ASM-03` value.
+- **`notebooks/safety_stock_recommendation.ipynb`** (new): residual std per SKU taken from
+  whichever model each family already uses (`holt_winters_52` for FOOT/APPAREL/NUTRI,
+  `mean_forecast` for `PACK`, reusing the same "mixed" backtest construction as
+  `PACK_exploration.ipynb` §7), full-history average demand, `DEFAULT_ASSUMPTIONS.lead_time_weeks`
+  and `.safety_stock_weeks` as the current baseline.
+- **Checks run and actual results**: `python -m pytest` (`PYTHONPATH=src`) → **178 passed**
+  (171 + 2 `residual_std` tests + 4 new safety-stock-sizing tests), 0 failures. Both new notebooks
+  executed clean end-to-end via `jupyter nbconvert --execute`.
+- **Real result, the comparison (120 SKUs, z=1.65)**: all four families are currently
+  **over-protected** by the flat `ASM-03` rule, not only `PACK` - and the ranking is the opposite
+  of the intuition that motivated this task. `NUTRI` gets the largest cut (2.0→**0.61** weeks,
+  −553 units total) because it is the family `holt_winters_52` explains best (R²=0.814) - most of
+  its variability is predictable trend/season, leaving little genuinely unpredictable residual to
+  buffer relative to its own large average demand. `APPAREL` (3.0→1.45 wks, −606 units) and
+  `FOOT` (3.0→1.99 wks, −605 units) are cut by roughly half for the same reason, more mildly.
+  `PACK` - the family that triggered this whole investigation - gets the **smallest proportional
+  cut** (2.0→1.46 wks, only −84 units total): with no learnable trend/season, its residual std is
+  close to its raw demand std, so the original flat rule was already nearer to right for `PACK`
+  than for the other three, despite `PACK` having by far the worst R².
+- **Concepts learned**: why "it's noisy, so give it more safety stock" is the wrong framing in
+  isolation - what matters is a family's residual variance *relative to what its flat assumption
+  already assumed*, and a family that is easy to forecast can be *more* over-protected by a
+  one-size-fits-all rule than a family that is hard to forecast; why a correctly-specified
+  constant forecast on structureless data still does not guarantee a positive R² on a short test
+  sample - TSS and the forecast are each anchored to a different window's mean.
+- **Known limitations / decisions**: `ASM-03`'s flat per-family values were sized "by eye" (lead
+  time and seasonality judgment, `docs/BUSINESS_RULES.md` §5's own "why it is plausible" column),
+  not from measured forecast accuracy - this comparison is the first time the two have been put
+  side by side. Scope deliberately stops at the comparison: `DEFAULT_ASSUMPTIONS`,
+  `planning/run.py` and `forecasting/scenarios.py` are unchanged, so nothing about the live
+  replenishment pipeline's behaviour has actually changed yet - only a recommendation exists.
+  `average_weekly_demand` uses the raw (not stockout-censoring-corrected) full-history mean, the
+  same convention `forecasting/scenarios.py`'s own trailing-average already uses, not a new
+  correction introduced here.
+- **Next task**: decide whether to actually wire this recommendation into `forecasting/scenarios.py`
+  and/or `planning/run.py` (would need its own roadmap task and branch, since `planning/run.py` is
+  a DONE Phase 1 deliverable), or treat this as a standalone decision-support artifact. Separately,
+  P2.9 (Phase 2 milestone) and the P1.6-to-Streamlit documentation decision are both still open.
+- **Question I can now answer without AI**: why a family with a worse R² is not automatically the
+  family that needs more safety stock - the right question is how much *unexplained* variance is
+  left relative to that family's typical demand, not how hard the family is to forecast in the
+  abstract.
