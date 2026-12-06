@@ -35,19 +35,26 @@ def validate_rows(raw_rows: list[dict[str, str]], report: QualityReport) -> list
         if key in duplicate_keys:
             report.add(
                 QualityIssue(
-                    TABLE_NAME, IssueKind.REJECTED, "duplicate_key", key,
+                    TABLE_NAME,
+                    IssueKind.REJECTED,
+                    "duplicate_key",
+                    key,
                     f"supplier_id {raw_row.get('supplier_id')!r} appears more than once",
                 )
             )
             continue
 
         supplier_id, id_error = parse_required_text(raw_row.get("supplier_id"), "supplier_id")
-        supplier_name, name_error = parse_required_text(raw_row.get("supplier_name"), "supplier_name")
+        supplier_name, name_error = parse_required_text(
+            raw_row.get("supplier_name"), "supplier_name"
+        )
 
         errors = [e for e in (id_error, name_error) if e]
         if errors:
             report.add(
-                QualityIssue(TABLE_NAME, IssueKind.REJECTED, "invalid_supplier", key, "; ".join(errors))
+                QualityIssue(
+                    TABLE_NAME, IssueKind.REJECTED, "invalid_supplier", key, "; ".join(errors)
+                )
             )
             continue
 

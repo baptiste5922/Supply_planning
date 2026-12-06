@@ -44,10 +44,7 @@ class DatabaseSettings:
                 f"postgresql+psycopg://{self.user}:{secret}"
                 f"@/{self.database}?host={self.host}&port={self.port}"
             )
-        return (
-            f"postgresql+psycopg://{self.user}:{secret}"
-            f"@{self.host}:{self.port}/{self.database}"
-        )
+        return f"postgresql+psycopg://{self.user}:{secret}@{self.host}:{self.port}/{self.database}"
 
 
 def parse_port(raw: str | None) -> int:

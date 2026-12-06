@@ -175,13 +175,15 @@ def test_generate_purchase_orders_otif_outcomes_present() -> None:
     late = [
         r
         for r in received_lines
-        if r.promised_receipt_date and r.actual_receipt_date
+        if r.promised_receipt_date
+        and r.actual_receipt_date
         and r.actual_receipt_date > r.promised_receipt_date
     ]
     early = [
         r
         for r in received_lines
-        if r.promised_receipt_date and r.actual_receipt_date
+        if r.promised_receipt_date
+        and r.actual_receipt_date
         and r.actual_receipt_date < r.promised_receipt_date
     ]
     assert on_time and late and early  # all three OTIF outcomes exist
@@ -223,7 +225,9 @@ def test_generate_capacity_has_one_overloaded_week() -> None:
     matching = [
         row
         for row in rows
-        if row.site_id == site_id and row.family == family and row.week_start_date == week_start_date
+        if row.site_id == site_id
+        and row.family == family
+        and row.week_start_date == week_start_date
     ]
     assert len(matching) == 1
     assert matching[0].planned_load_units > matching[0].available_capacity_units
@@ -235,7 +239,9 @@ def test_generate_capacity_shares_sum_to_total() -> None:
 
     rows, _ = generate_capacity(_TEN_WEEKS, seed=21)
     first_week = _TEN_WEEKS[0]
-    total_available = sum(row.available_capacity_units for row in rows if row.week_start_date == first_week)
+    total_available = sum(
+        row.available_capacity_units for row in rows if row.week_start_date == first_week
+    )
     assert total_available == DEFAULT_ASSUMPTIONS.total_capacity_units_per_week
 
 

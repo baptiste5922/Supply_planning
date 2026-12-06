@@ -64,9 +64,7 @@ def shortage_overview(projected_inventory: pd.DataFrame) -> pd.DataFrame:
         )
 
     first_week = (
-        with_shortage.groupby("product_id")["week_start_date"]
-        .min()
-        .rename("first_shortage_week")
+        with_shortage.groupby("product_id")["week_start_date"].min().rename("first_shortage_week")
     )
     total_units = (
         with_shortage.groupby("product_id")["projected_shortage_units"]
@@ -130,9 +128,7 @@ def capacity_utilisation_pct(capacity: pd.DataFrame) -> float:
     return 100.0 * capacity["planned_load_units"].sum() / capacity["available_capacity_units"].sum()
 
 
-def otif_by_supplier(
-    lines: pd.DataFrame, suppliers: pd.DataFrame, *, as_of: date
-) -> pd.DataFrame:
+def otif_by_supplier(lines: pd.DataFrame, suppliers: pd.DataFrame, *, as_of: date) -> pd.DataFrame:
     """Rebuild `analytics.v_supplier_otif`'s exact formula
     (`sql/006_planning_outputs.sql`) over already dimension-filtered
     purchase-order lines, so it can be sliced by family/product the view
@@ -149,7 +145,9 @@ def otif_by_supplier(
         due["actual_receipt_date"] == due["promised_receipt_date"]
     )
 
-    summary = due.groupby("supplier_id").agg(lines_due=("is_otif", "size"), otif_lines=("is_otif", "sum"))
+    summary = due.groupby("supplier_id").agg(
+        lines_due=("is_otif", "size"), otif_lines=("is_otif", "sum")
+    )
 
     result = summary.reset_index().merge(suppliers, on="supplier_id", how="right")
     result[["lines_due", "otif_lines"]] = result[["lines_due", "otif_lines"]].fillna(0).astype(int)

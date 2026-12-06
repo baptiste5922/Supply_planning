@@ -9,7 +9,7 @@ module having to anticipate every grouping.
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -30,8 +30,8 @@ def weekly_series_by_product(df: pd.DataFrame) -> dict[str, pd.Series]:
     all_weeks = pd.Index(sorted(df["week_start_date"].unique()))
     series_by_product = {}
     for product_id, rows in df.groupby("product_id"):
-        series_by_product[product_id] = (
-            rows.set_index("week_start_date")["units_sold"].reindex(all_weeks, fill_value=0)
+        series_by_product[product_id] = rows.set_index("week_start_date")["units_sold"].reindex(
+            all_weeks, fill_value=0
         )
     return series_by_product
 
@@ -45,9 +45,9 @@ def weekly_stocked_out_by_product(df: pd.DataFrame) -> dict[str, pd.Series]:
     all_weeks = pd.Index(sorted(df["week_start_date"].unique()))
     stocked_out_by_product = {}
     for product_id, rows in df.groupby("product_id"):
-        stocked_out_by_product[product_id] = (
-            rows.set_index("week_start_date")["was_stocked_out"].reindex(all_weeks, fill_value=False)
-        )
+        stocked_out_by_product[product_id] = rows.set_index("week_start_date")[
+            "was_stocked_out"
+        ].reindex(all_weeks, fill_value=False)
     return stocked_out_by_product
 
 
@@ -83,12 +83,17 @@ def run_backtest(
         horizon = len(test_weeks)
         for product_id, series in series_by_product.items():
             train = series.loc[train_weeks]
-            train = reconstruct_censored_weeks(train, stocked_out_by_product[product_id].loc[train_weeks])
+            train = reconstruct_censored_weeks(
+                train, stocked_out_by_product[product_id].loc[train_weeks]
+            )
             actual_test = series.loc[test_weeks]
             for model_name, forecast_fn in models.items():
                 forecast = forecast_fn(train, horizon)
+                # strict=True: all four are exactly `horizon` long. A model
+                # returning a shorter array is a bug we want raised here, not
+                # silently evaluated on fewer weeks than it was asked for.
                 for lead_week, week, actual_value, forecast_value in zip(
-                    range(1, horizon + 1), test_weeks, actual_test, forecast
+                    range(1, horizon + 1), test_weeks, actual_test, forecast, strict=True
                 ):
                     rows.append(
                         {
@@ -97,7 +102,9 @@ def run_backtest(
                             "family": family_lookup[product_id],
                             "week_start_date": week,
                             "lead_week": lead_week,
-                            "was_stocked_out": bool(stocked_out_lookup.get((product_id, week), False)),
+                            "was_stocked_out": bool(
+                                stocked_out_lookup.get((product_id, week), False)
+                            ),
                             "model": model_name,
                             "actual": actual_value,
                             "forecast": forecast_value,

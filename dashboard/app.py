@@ -106,11 +106,15 @@ with tab_models:
     st.subheader("Actual vs. forecast for one product")
     col1, col2 = st.columns(2)
     with col1:
-        origin_week = st.selectbox("Backtest fold (origin week)", sorted(backtest["origin_week"].unique()))
+        origin_week = st.selectbox(
+            "Backtest fold (origin week)", sorted(backtest["origin_week"].unique())
+        )
     with col2:
         product_id = st.selectbox("Product", sorted(backtest["product_id"].unique()))
 
-    fold_product = backtest[(backtest["origin_week"] == origin_week) & (backtest["product_id"] == product_id)]
+    fold_product = backtest[
+        (backtest["origin_week"] == origin_week) & (backtest["product_id"] == product_id)
+    ]
     if fold_product.empty:
         st.warning("No rows for this fold/product combination.")
     else:

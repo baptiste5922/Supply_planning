@@ -58,7 +58,10 @@ def validate_rows(
         if key in duplicate_keys:
             report.add(
                 QualityIssue(
-                    TABLE_NAME, IssueKind.REJECTED, "duplicate_key", key,
+                    TABLE_NAME,
+                    IssueKind.REJECTED,
+                    "duplicate_key",
+                    key,
                     f"{key} appears more than once in this batch",
                 )
             )
@@ -85,7 +88,14 @@ def validate_rows(
 
         errors = [
             e
-            for e in (order_date_error, promised_error, actual_error, ordered_error, received_error, status_error)
+            for e in (
+                order_date_error,
+                promised_error,
+                actual_error,
+                ordered_error,
+                received_error,
+                status_error,
+            )
             if e
         ]
         if not order_id:
@@ -102,7 +112,11 @@ def validate_rows(
         if errors:
             report.add(
                 QualityIssue(
-                    TABLE_NAME, IssueKind.REJECTED, "invalid_purchase_order_line", key, "; ".join(errors)
+                    TABLE_NAME,
+                    IssueKind.REJECTED,
+                    "invalid_purchase_order_line",
+                    key,
+                    "; ".join(errors),
                 )
             )
             continue

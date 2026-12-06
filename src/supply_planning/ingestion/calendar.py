@@ -40,7 +40,10 @@ def validate_rows(raw_rows: list[dict[str, str]], report: QualityReport) -> list
         if key in duplicate_keys:
             report.add(
                 QualityIssue(
-                    TABLE_NAME, IssueKind.REJECTED, "duplicate_key", key,
+                    TABLE_NAME,
+                    IssueKind.REJECTED,
+                    "duplicate_key",
+                    key,
                     f"calendar_date {raw_row.get('calendar_date')!r} appears more than once",
                 )
             )
@@ -59,7 +62,9 @@ def validate_rows(raw_rows: list[dict[str, str]], report: QualityReport) -> list
 
         if errors:
             report.add(
-                QualityIssue(TABLE_NAME, IssueKind.REJECTED, "invalid_calendar_row", key, "; ".join(errors))
+                QualityIssue(
+                    TABLE_NAME, IssueKind.REJECTED, "invalid_calendar_row", key, "; ".join(errors)
+                )
             )
             continue
 

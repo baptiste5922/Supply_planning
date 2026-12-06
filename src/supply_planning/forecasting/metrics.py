@@ -84,7 +84,7 @@ def summarize_errors(results: pd.DataFrame, group_cols: list[str]) -> pd.DataFra
     rows = []
     for group_key, group_rows in results.groupby(group_cols):
         group_key = group_key if isinstance(group_key, tuple) else (group_key,)
-        row = dict(zip(group_cols, group_key))
+        row = dict(zip(group_cols, group_key, strict=True))
         row["n"] = len(group_rows)
         for metric_name, metric_fn in _METRICS.items():
             row[metric_name] = metric_fn(group_rows["actual"], group_rows["forecast"])

@@ -48,6 +48,8 @@ def upsert_rows(
                 for column in table.columns
                 if column.name not in primary_key
             }
-            stmt = insert_stmt.on_conflict_do_update(index_elements=list(primary_key), set_=update_columns)
+            stmt = insert_stmt.on_conflict_do_update(
+                index_elements=list(primary_key), set_=update_columns
+            )
             conn.execute(stmt)
     return len(rows)

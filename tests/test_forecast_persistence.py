@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import math
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pandas as pd
 
 from supply_planning.forecasting.persistence import _backtest_rows, _scenario_rows
 
-_COMPUTED_AT = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+_COMPUTED_AT = datetime(2026, 11, 29, 12, 0, tzinfo=UTC)
 
 
 def test_backtest_rows_converts_timestamps_to_plain_date():
@@ -66,7 +66,9 @@ def test_scenario_rows_handles_missing_shortage_week_and_feasibility():
             "missing_lead_time": [False],
         }
     )
-    rows = _scenario_rows(outcomes, planning_origin_date=date(2026, 6, 22), computed_at=_COMPUTED_AT)
+    rows = _scenario_rows(
+        outcomes, planning_origin_date=date(2026, 6, 22), computed_at=_COMPUTED_AT
+    )
     assert len(rows) == 1
     row = rows[0]
     assert row["shortage_week"] is None
@@ -88,7 +90,9 @@ def test_scenario_rows_preserves_real_values():
             "missing_lead_time": [False],
         }
     )
-    rows = _scenario_rows(outcomes, planning_origin_date=date(2026, 6, 22), computed_at=_COMPUTED_AT)
+    rows = _scenario_rows(
+        outcomes, planning_origin_date=date(2026, 6, 22), computed_at=_COMPUTED_AT
+    )
     row = rows[0]
     assert row["shortage_week"] == 3
     assert row["is_feasible"] is True

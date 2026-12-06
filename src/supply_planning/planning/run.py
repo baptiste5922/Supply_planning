@@ -19,12 +19,12 @@ pattern as P1.3's seasonality windows).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Engine, text
 
-from ..assumptions import Assumptions, DEFAULT_ASSUMPTIONS
+from ..assumptions import DEFAULT_ASSUMPTIONS, Assumptions
 from ..ingestion.db_writer import upsert_rows
 from ..quality import IssueKind, QualityIssue, QualityReport
 from .coverage import compute_weeks_of_cover
@@ -58,9 +58,11 @@ def run_planning(
     trailing_start = planning_origin_date - timedelta(weeks=AVERAGE_DEMAND_WINDOW_WEEKS)
 
     with engine.connect() as conn:
-        products = conn.execute(
-            text("SELECT product_id, family FROM analytics.dim_product")
-        ).mappings().all()
+        products = (
+            conn.execute(text("SELECT product_id, family FROM analytics.dim_product"))
+            .mappings()
+            .all()
+        )
 
         on_hand_by_product: dict[str, int] = {
             row["product_id"]: row["on_hand_qty"] - row["allocated_qty"]
@@ -103,7 +105,9 @@ def run_planning(
             ),
             {"weeks": horizon_weeks},
         ).mappings():
-            demand_by_product.setdefault(row["product_id"], {})[row["week_start_date"]] = row["units_sold"]
+            demand_by_product.setdefault(row["product_id"], {})[row["week_start_date"]] = row[
+                "units_sold"
+            ]
 
         receipts_by_product: dict[str, dict[date, int]] = {}
         for row in conn.execute(
@@ -123,7 +127,7 @@ def run_planning(
                 row["receipt_units"]
             )
 
-    computed_at = datetime.now(tz=timezone.utc)
+    computed_at = datetime.now(tz=UTC)
     output_rows: list[dict[str, Any]] = []
     proposed_orders: list[ProposedOrder] = []
 
@@ -171,7 +175,9 @@ def run_planning(
             weekly_confirmed_receipts=weekly_receipts,
         )
         coverage = compute_weeks_of_cover(
-            on_hand_available=on_hand_available, horizon_weeks=horizon_weeks, weekly_demand=weekly_demand
+            on_hand_available=on_hand_available,
+            horizon_weeks=horizon_weeks,
+            weekly_demand=weekly_demand,
         )
 
         for pi_row in pi_rows:
@@ -208,7 +214,9 @@ def run_planning(
             )
         except MissingLeadTimeError as exc:
             report.add(
-                QualityIssue(TABLE_NAME, IssueKind.MISSING, "missing_lead_time", (product_id,), str(exc))
+                QualityIssue(
+                    TABLE_NAME, IssueKind.MISSING, "missing_lead_time", (product_id,), str(exc)
+                )
             )
         else:
             if suggestion is not None:
@@ -220,7 +228,8 @@ def run_planning(
                             IssueKind.FLAGGED,
                             "infeasible_replenishment",
                             (product_id,),
-                            f"lead time cannot deliver before week {suggestion.shortage_week}'s shortage",
+                            "lead time cannot deliver before week "
+                            f"{suggestion.shortage_week}'s shortage",
                         )
                     )
 
@@ -228,4 +237,6 @@ def run_planning(
         engine, schema="analytics", table_name=TABLE_NAME, rows=output_rows, primary_key=PRIMARY_KEY
     )
 
-    return PlanningRunResult(report=report, proposed_orders=proposed_orders, rows_written=rows_written)
+    return PlanningRunResult(
+        report=report, proposed_orders=proposed_orders, rows_written=rows_written
+    )

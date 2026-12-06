@@ -32,7 +32,8 @@ _WEEKS = [_ORIGIN + timedelta(weeks=i) for i in range(HORIZON_WEEKS)]  # t=1..13
 
 # OH_s = 100, SS_s = 30.
 #   t=1: D=40, R=0   -> PI_1 = 100 + 0  - 40 =  60   (shortage = max(0, 30-60)  =  0)
-#   t=2: D=50, R=20  -> PI_2 =  60 + 20 - 50 =  30   (shortage = max(0, 30-30)  =  0, exactly at SS - not a shortage, PI < SS is strict)
+#   t=2: D=50, R=20  -> PI_2 =  60 + 20 - 50 =  30   (shortage = max(0, 30-30)  =  0,
+#        exactly at SS - not a shortage, because PI < SS is strict)
 #   t=3: D=45, R=0   -> PI_3 =  30 + 0  - 45 = -15   (shortage = max(0, 30-(-15)) = 45)
 # Weeks 4..13 carry no demand and no receipts, so PI stays at -15 and is not
 # re-verified by hand - only t=0..3 are the acceptance-criterion example.

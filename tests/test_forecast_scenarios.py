@@ -108,7 +108,7 @@ def test_average_trailing_demand_uses_only_the_window_before_origin():
     # 8-week trailing window before 2026-05-25 is 2026-03-30..2026-05-18.
     values = [10.0] * len(_WEEKS)
     series = _series(values)
-    trailing_start = pd.Timestamp(_ORIGIN) - pd.Timedelta(days=56)
+    trailing_start = pd.Timestamp(_ORIGIN) - pd.Timedelta(56, unit="D")
     series.loc[(series.index >= trailing_start) & (series.index < pd.Timestamp(_ORIGIN))] = 20.0
     result = average_trailing_demand({"P1": series}, _ORIGIN)
     assert result["P1"] == 20.0
@@ -174,7 +174,9 @@ def test_run_scenario_flags_missing_lead_time_instead_of_raising():
     # try/except around propose_purchase_order from the rest of the pipeline.
     incomplete_assumptions = SimpleNamespace(
         safety_stock_weeks=DEFAULT_ASSUMPTIONS.safety_stock_weeks,
-        lead_time_weeks={k: v for k, v in DEFAULT_ASSUMPTIONS.lead_time_weeks.items() if k != "NUTRI"},
+        lead_time_weeks={
+            k: v for k, v in DEFAULT_ASSUMPTIONS.lead_time_weeks.items() if k != "NUTRI"
+        },
         moq_units=DEFAULT_ASSUMPTIONS.moq_units,
     )
     products = [{"product_id": "NUTRI-001", "family": "NUTRI"}]

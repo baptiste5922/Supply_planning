@@ -36,8 +36,18 @@ def _frame(rows: list[dict[str, object]]) -> pd.DataFrame:
 def test_find_duplicate_sku_weeks_returns_empty_when_keys_are_unique() -> None:
     df = _frame(
         [
-            {"product_id": "A", "week_start_date": _W[0], "units_sold": 10, "was_stocked_out": False},
-            {"product_id": "A", "week_start_date": _W[1], "units_sold": 12, "was_stocked_out": False},
+            {
+                "product_id": "A",
+                "week_start_date": _W[0],
+                "units_sold": 10,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "A",
+                "week_start_date": _W[1],
+                "units_sold": 12,
+                "was_stocked_out": False,
+            },
         ]
     )
     assert find_duplicate_sku_weeks(df).empty
@@ -46,9 +56,24 @@ def test_find_duplicate_sku_weeks_returns_empty_when_keys_are_unique() -> None:
 def test_find_duplicate_sku_weeks_finds_both_copies_of_a_repeated_key() -> None:
     df = _frame(
         [
-            {"product_id": "A", "week_start_date": _W[0], "units_sold": 10, "was_stocked_out": False},
-            {"product_id": "A", "week_start_date": _W[0], "units_sold": 11, "was_stocked_out": False},
-            {"product_id": "B", "week_start_date": _W[0], "units_sold": 5, "was_stocked_out": False},
+            {
+                "product_id": "A",
+                "week_start_date": _W[0],
+                "units_sold": 10,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "A",
+                "week_start_date": _W[0],
+                "units_sold": 11,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "B",
+                "week_start_date": _W[0],
+                "units_sold": 5,
+                "was_stocked_out": False,
+            },
         ]
     )
     result = find_duplicate_sku_weeks(df)
@@ -63,11 +88,36 @@ def test_find_missing_sku_weeks_finds_exactly_the_absent_combination() -> None:
     # Product A has all 3 weeks, product B is missing the middle one.
     df = _frame(
         [
-            {"product_id": "A", "week_start_date": _W[0], "units_sold": 1, "was_stocked_out": False},
-            {"product_id": "A", "week_start_date": _W[1], "units_sold": 1, "was_stocked_out": False},
-            {"product_id": "A", "week_start_date": _W[2], "units_sold": 1, "was_stocked_out": False},
-            {"product_id": "B", "week_start_date": _W[0], "units_sold": 1, "was_stocked_out": False},
-            {"product_id": "B", "week_start_date": _W[2], "units_sold": 1, "was_stocked_out": False},
+            {
+                "product_id": "A",
+                "week_start_date": _W[0],
+                "units_sold": 1,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "A",
+                "week_start_date": _W[1],
+                "units_sold": 1,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "A",
+                "week_start_date": _W[2],
+                "units_sold": 1,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "B",
+                "week_start_date": _W[0],
+                "units_sold": 1,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "B",
+                "week_start_date": _W[2],
+                "units_sold": 1,
+                "was_stocked_out": False,
+            },
         ]
     )
     missing = find_missing_sku_weeks(df)
@@ -92,9 +142,24 @@ def test_find_missing_sku_weeks_empty_when_grid_is_complete() -> None:
 def test_find_zero_demand_runs_ignores_a_short_isolated_zero() -> None:
     df = _frame(
         [
-            {"product_id": "A", "week_start_date": _W[0], "units_sold": 5, "was_stocked_out": False},
-            {"product_id": "A", "week_start_date": _W[1], "units_sold": 0, "was_stocked_out": False},
-            {"product_id": "A", "week_start_date": _W[2], "units_sold": 7, "was_stocked_out": False},
+            {
+                "product_id": "A",
+                "week_start_date": _W[0],
+                "units_sold": 5,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "A",
+                "week_start_date": _W[1],
+                "units_sold": 0,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "A",
+                "week_start_date": _W[2],
+                "units_sold": 7,
+                "was_stocked_out": False,
+            },
         ]
     )
     assert find_zero_demand_runs(df, min_run_length=3).empty
@@ -103,11 +168,31 @@ def test_find_zero_demand_runs_ignores_a_short_isolated_zero() -> None:
 def test_find_zero_demand_runs_flags_a_long_run_and_its_stockout_flag() -> None:
     df = _frame(
         [
-            {"product_id": "A", "week_start_date": _W[0], "units_sold": 5, "was_stocked_out": False},
-            {"product_id": "A", "week_start_date": _W[1], "units_sold": 0, "was_stocked_out": False},
+            {
+                "product_id": "A",
+                "week_start_date": _W[0],
+                "units_sold": 5,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "A",
+                "week_start_date": _W[1],
+                "units_sold": 0,
+                "was_stocked_out": False,
+            },
             {"product_id": "A", "week_start_date": _W[2], "units_sold": 0, "was_stocked_out": True},
-            {"product_id": "A", "week_start_date": _W[3], "units_sold": 0, "was_stocked_out": False},
-            {"product_id": "A", "week_start_date": _W[4], "units_sold": 9, "was_stocked_out": False},
+            {
+                "product_id": "A",
+                "week_start_date": _W[3],
+                "units_sold": 0,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "A",
+                "week_start_date": _W[4],
+                "units_sold": 9,
+                "was_stocked_out": False,
+            },
         ]
     )
     runs = find_zero_demand_runs(df, min_run_length=3)
@@ -127,10 +212,25 @@ def test_summarize_stockout_censoring_computes_share_per_product() -> None:
     df = _frame(
         [
             {"product_id": "A", "week_start_date": _W[0], "units_sold": 5, "was_stocked_out": True},
-            {"product_id": "A", "week_start_date": _W[1], "units_sold": 5, "was_stocked_out": False},
-            {"product_id": "A", "week_start_date": _W[2], "units_sold": 5, "was_stocked_out": False},
+            {
+                "product_id": "A",
+                "week_start_date": _W[1],
+                "units_sold": 5,
+                "was_stocked_out": False,
+            },
+            {
+                "product_id": "A",
+                "week_start_date": _W[2],
+                "units_sold": 5,
+                "was_stocked_out": False,
+            },
             {"product_id": "A", "week_start_date": _W[3], "units_sold": 5, "was_stocked_out": True},
-            {"product_id": "B", "week_start_date": _W[0], "units_sold": 5, "was_stocked_out": False},
+            {
+                "product_id": "B",
+                "week_start_date": _W[0],
+                "units_sold": 5,
+                "was_stocked_out": False,
+            },
         ]
     )
     summary = summarize_stockout_censoring(df).set_index("product_id")

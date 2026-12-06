@@ -13,7 +13,7 @@ grading its own extraction. `raw` tags every row with *this* load's identity.
 from __future__ import annotations
 
 import csv
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +46,7 @@ def load_raw_table(
     source row can legitimately land twice across two loads."""
     if not rows:
         return 0
-    extracted_at = extracted_at or datetime.now(tz=timezone.utc)
+    extracted_at = extracted_at or datetime.now(tz=UTC)
 
     metadata = MetaData()
     table = Table(table_name, metadata, autoload_with=engine, schema="raw")

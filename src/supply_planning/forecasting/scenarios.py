@@ -23,9 +23,9 @@ not need to risk it for a few lines of duplicated SQL.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Mapping, Sequence
 
 import pandas as pd
 from sqlalchemy import Engine, text
@@ -91,8 +91,10 @@ def average_trailing_demand(
     immediately before the origin, per product - used to size
     `safety_stock_units` exactly as `planning/run.py` does (ASM-03), from
     data already loaded in memory rather than a third SQL query."""
+    # `unit="D"` explicitly: pandas' keyword form (`pd.Timedelta(days=...)`)
+    # goes through NumPy's deprecated unit-less timedelta path.
     trailing_start = pd.Timestamp(planning_origin_date) - pd.Timedelta(
-        days=AVERAGE_DEMAND_WINDOW_WEEKS * 7
+        AVERAGE_DEMAND_WINDOW_WEEKS * 7, unit="D"
     )
     origin_ts = pd.Timestamp(planning_origin_date)
     return {
@@ -137,14 +139,19 @@ def build_scenario_demand(
     for product_id, series in series_by_product.items():
         if forecast_fn is None:
             demand_by_product[product_id] = {
-                week_date: int(series.loc[week]) for week, week_date in zip(test_weeks, test_dates)
+                week_date: int(series.loc[week])
+                for week, week_date in zip(test_weeks, test_dates, strict=True)
             }
         else:
             train = series.loc[list(train_weeks)]
-            train = reconstruct_censored_weeks(train, stocked_out_by_product[product_id].loc[list(train_weeks)])
+            train = reconstruct_censored_weeks(
+                train, stocked_out_by_product[product_id].loc[list(train_weeks)]
+            )
             forecast = forecast_fn(train, len(test_dates))
             demand_by_product[product_id] = {
-                week_date: max(0, round(value)) for week_date, value in zip(test_dates, forecast)
+                week_date: max(0, round(value))
+                # strict=True: the forecast was requested at exactly len(test_dates).
+                for week_date, value in zip(test_dates, forecast, strict=True)
             }
     return demand_by_product
 
@@ -202,9 +209,15 @@ def run_scenario(
         missing_lead_time = False
         proposed_quantity = 0
         is_feasible: bool | None = None
-        has_shortage = any(row.projected_shortage_units > 0 for row in pi_rows if row.weeks_ahead > 0)
+        has_shortage = any(
+            row.projected_shortage_units > 0 for row in pi_rows if row.weeks_ahead > 0
+        )
         shortage_week = next(
-            (row.weeks_ahead for row in pi_rows if row.weeks_ahead > 0 and row.projected_shortage_units > 0),
+            (
+                row.weeks_ahead
+                for row in pi_rows
+                if row.weeks_ahead > 0 and row.projected_shortage_units > 0
+            ),
             None,
         )
         shortage_units = next(

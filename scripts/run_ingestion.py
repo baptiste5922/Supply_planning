@@ -42,7 +42,12 @@ def main() -> None:
     logger.info("Total issues: %d", len(report.issues))
     for issue in report.issues:
         logger.info(
-            "  [%s/%s] %s %s: %s", issue.table, issue.kind.value, issue.reason_code, issue.key, issue.detail
+            "  [%s/%s] %s %s: %s",
+            issue.table,
+            issue.kind.value,
+            issue.reason_code,
+            issue.key,
+            issue.detail,
         )
 
 

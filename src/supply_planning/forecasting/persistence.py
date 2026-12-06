@@ -87,7 +87,11 @@ def save_backtest_results(engine: Engine, results: pd.DataFrame, *, computed_at:
     overwrites its own rows rather than duplicating them."""
     rows = _backtest_rows(results, computed_at=computed_at)
     return upsert_rows(
-        engine, schema="analytics", table_name=BACKTEST_TABLE, rows=rows, primary_key=BACKTEST_PRIMARY_KEY
+        engine,
+        schema="analytics",
+        table_name=BACKTEST_TABLE,
+        rows=rows,
+        primary_key=BACKTEST_PRIMARY_KEY,
     )
 
 
@@ -100,9 +104,15 @@ def save_scenario_outcomes(
 ) -> int:
     """Upsert P2.4's `scenarios.outcomes_to_frame` output into
     `analytics.fct_replenishment_scenario`."""
-    rows = _scenario_rows(outcomes, planning_origin_date=planning_origin_date, computed_at=computed_at)
+    rows = _scenario_rows(
+        outcomes, planning_origin_date=planning_origin_date, computed_at=computed_at
+    )
     return upsert_rows(
-        engine, schema="analytics", table_name=SCENARIO_TABLE, rows=rows, primary_key=SCENARIO_PRIMARY_KEY
+        engine,
+        schema="analytics",
+        table_name=SCENARIO_TABLE,
+        rows=rows,
+        primary_key=SCENARIO_PRIMARY_KEY,
     )
 
 
