@@ -1453,17 +1453,39 @@ Append one entry after each meaningful working session. Keep entries concise and
   a "needs attention" table (confirmed receipt, still short - 21 SKUs) with the other 96
   collapsed into a labelled "structural, expected" expander. Re-verified live in the browser.
   `PYTHONPATH=src python -m pytest` -> **176 passed** (175 + 1 new).
+- **Second follow-up (same session, user feedback):** the user asked what the per-SKU
+  "Projected shortage over time" line chart actually showed, since no model - not even a
+  simple average - was visibly being fitted anywhere. Investigated before answering: the chart
+  was not a forecast at all - `fct_projected_inventory.projected_shortage_units`'s demand input
+  is read straight from `analytics.fct_demand_actual` for the "future" weeks too
+  (`planning/run.py`'s own docstring: "until Phase 2 produces a real forecast... every week...
+  is read from `analytics.fct_demand_actual`"), i.e. it silently assumes perfect knowledge of
+  future demand - the same idea as P2.4's `oracle` scenario, just unlabelled here. Offered three
+  options (add a clear caption, remove the chart, or leave it since the user only asked to
+  understand it); the user chose to **remove the chart** entirely. Implemented: dropped the
+  per-product selectbox and the chart block from `dashboard/pages/1_Control_Tower.py`. The same
+  caveat still technically applies to every other number left on this tab (Weeks of Cover,
+  shortage counts, the needs-attention/structural split) - not addressed here, the same deferred
+  "wire P2's forecast into P1.5" task already noted covers it if the user wants it done properly
+  rather than patched page by page.
 - **Known limitations / decisions:** only one planning run exists
   (`planning_origin_date = 2026-05-04`), so the origin selector has a single option today -
   stated on the page itself, with `docs/POWER_BI_REPORT.md` §1.3's double-counting risk explained
   for when a second run is added. `docs/fiche_technique.md` (personal revision notes, dated
   2026-11-15) still describes the Power BI target architecture and was deliberately left
-  unchanged - it is the user's own study document, out of scope for this task.
+  unchanged - it is the user's own study document, out of scope for this task. This session's
+  browser-automation access became unavailable partway through (same blocker class as several
+  earlier sessions) - the chart removal was verified by code review and `py_compile`, not
+  re-confirmed visually in a running browser; flagged for visual confirmation next session.
 - **Next task:** P2.9 (Phase 2 milestone write-up, still open from the previous session) and the
   pending decision from the 2026-12-06 ad hoc session (on the `p2.8b-pack-safety-stock-
   exploration` branch, not yet merged) on whether to wire the measured safety-stock
-  recommendation into `forecasting/scenarios.py`/`planning/run.py`.
+  recommendation into `forecasting/scenarios.py`/`planning/run.py`. The same decision now also
+  covers the Control Tower's Shortage & Coverage tab, which still silently uses real future
+  demand rather than a forecast for every remaining number on it.
 - **Question I can now answer without AI:** why a dashboard KPI can pass every unit test on its
   underlying functions and still show the wrong number - the bug lived in how the page combined
-  two already-correct functions, a layer no function-level test can see.
+  two already-correct functions, a layer no function-level test can see. Separately: why a chart
+  can be labelled "projected" and still contain zero prediction - "projected" described the
+  balance-equation recurrence being carried forward in time, not the demand value fed into it.
 

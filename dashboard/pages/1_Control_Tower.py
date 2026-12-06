@@ -154,7 +154,7 @@ with tab_shortage:
     products = get_products()
     origins = get_planning_origins()
 
-    col_origin, col_family, col_product = st.columns(3)
+    col_origin, col_family = st.columns(2)
     with col_origin:
         origin = st.selectbox("Planning origin", origins, key="shortage_origin")
     with col_family:
@@ -163,13 +163,6 @@ with tab_shortage:
             sorted(products["family"].unique()),
             default=sorted(products["family"].unique()),
             key="shortage_family",
-        )
-    filtered_products = products[products["family"].isin(families)]
-    with col_product:
-        selected_product = st.selectbox(
-            "Product (for the chart below)",
-            sorted(filtered_products["product_id"].unique()),
-            key="shortage_product",
         )
 
     st.caption(f"Plan computed from: **{origin}**")
@@ -244,17 +237,6 @@ with tab_shortage:
         f"Structural — no confirmed receipt in the horizon ({len(structural)} SKUs, expected)"
     ):
         st.dataframe(structural.drop(columns="has_confirmed_receipt"), use_container_width=True)
-
-    st.subheader(f"Projected shortage over time — {selected_product}")
-    product_rows = (
-        projected_inventory[
-            (projected_inventory["product_id"] == selected_product)
-            & (projected_inventory["weeks_ahead"] >= 1)
-        ]
-        .sort_values("week_start_date")
-    )
-    if not product_rows.empty:
-        st.line_chart(product_rows.set_index("week_start_date")["projected_shortage_units"])
 
     st.caption(
         'Decision 2 ("which purchase orders must be placed this week") is not on this page: '

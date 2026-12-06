@@ -124,6 +124,20 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   into "structural" (no confirmed receipt — 96 SKUs, collapsed by default) and "needs attention"
   (has a confirmed receipt and still runs short — 21 SKUs). Re-verified live in the browser after
   the change. `PYTHONPATH=src python -m pytest` → 176 passed.
+- Second follow-up (same session): the user asked what the per-SKU "Projected shortage over
+  time" line chart actually represented, since no model (not even an average) was visibly being
+  fitted anywhere. Answer: it isn't a forecast at all - the chart replayed
+  `fct_projected_inventory.projected_shortage_units`, whose demand input is read straight from
+  `analytics.fct_demand_actual` for the "future" weeks too (`planning/run.py`'s own docstring:
+  "until Phase 2 produces a real forecast... every week... is read from
+  `analytics.fct_demand_actual`") - i.e. it silently assumed perfect knowledge of future demand,
+  the same idea as P2.4's `oracle` scenario, just unlabelled here. Offered three options (label
+  it clearly, remove it, or leave as-is); the user chose to **remove the chart**
+  (`dashboard/pages/1_Control_Tower.py`: dropped the per-product selector and the chart block).
+  The same caveat still technically applies to every other number on this tab (Weeks of Cover,
+  shortage counts, the needs-attention/structural split) - not addressed here, same deferred
+  "wire P2's forecast into P1.5" task noted above covers it. `PYTHONPATH=src python -m pytest` →
+  176 passed (no test covered the removed chart, since it had no reusable function behind it).
 
 ### P1.7 — Publish and explain milestone
 - Status: DONE (2026-11-22)
