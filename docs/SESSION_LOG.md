@@ -1567,3 +1567,80 @@ Append one entry after each meaningful working session. Keep entries concise and
   can be labelled "projected" and still contain zero prediction - "projected" described the
   balance-equation recurrence being carried forward in time, not the demand value fed into it.
 
+
+### 2026-12-06 — P2.9: publish the Phase 2 milestone and make the repository presentable
+
+- **Goal:** close P2.9, the last Phase 2 task, with an explicit second objective agreed at the
+  start of the session: make the repository legible and credible to an industrial recruiter
+  (production / supply-chain planning) *before* Phase 3 starts. Six gaps were identified against
+  that objective before any edit — the single largest being that **the public GitHub repository was
+  10 commits behind** (`origin/main` at `b6790c2`, end of P1.7): the whole of Phase 2 and the P1.6
+  Control Tower dashboard were invisible to anyone opening the link.
+- **Implemented, in order:**
+  - **Documentation figures consolidated** (committed from the previous session's uncommitted work,
+    +224/−62): `docs/BUSINESS_RULES.md` §4.5 (new) is now the single home for the four Phase 1 KPI
+    values, `docs/FORECAST_EXPERIMENT.md` §7.0–§7.4 for every forecast and scenario figure. Two
+    real documentation defects were found while doing it, not invented: `docs/ARCHITECTURE.md`
+    named a table `analytics.fct_demand_forecast` that **was never built** (Phase 2 persists
+    `fct_forecast_backtest` and `fct_replenishment_scenario` instead), and those two tables had no
+    field definitions at all despite the project rule that every table is documented — now
+    `docs/DATA_DICTIONARY.md` §9–§10, to the same standard as the Phase 1 tables.
+  - **`p2.8b-pack-safety-stock-exploration` merged into `main`** (`--no-ff`), unmerged across two
+    sessions: `planning/safety_stock.py`, `metrics.residual_std`, `models.mean_forecast`, two
+    notebooks, and `ASM-08` revised to a flat 95% (`z=1.65`) — the first thing in the project that
+    actually uses that assumption in a computation. `git merge-tree` was used first to see the
+    conflict surface before merging: only `docs/SESSION_LOG.md`, where both sides append a
+    2026-12-06 entry; resolved by keeping both, ad-hoc first, then the P1.6 entry that references
+    it. `p1.6-power-bi-report` deleted (already contained in `main`).
+  - **README restructured, 528 → ~215 lines**, with the per-task narratives moved *unchanged* into
+    `docs/CASE_STUDY.md`. Nothing deleted, only relocated. The four dated result tables that later
+    tasks superseded are now labelled as snapshots pointing at the current value — the progression
+    (30-week fixture → 208 weeks → censoring correction → per-SKU selection) is the content.
+  - **`docs/PROJECT_BRIEF.md` target role reframed** to production and supply-chain planning roles
+    with an analytics remit, instead of one named company's internship. The user explicitly
+    rejected adding a "how this transfers to aerospace/defence" section: the dataset is outdoor
+    products and claiming sector transfer would be a claim the work does not support.
+  - **`pyproject.toml`** (packaging with a `src` layout, the pytest config moved over from the now
+    deleted `pytest.ini`, ruff config, `dev` extra pinning ruff), **`ruff format` repo-wide** (37
+    files), and **every lint finding fixed rather than silenced**.
+  - **`.github/workflows/ci.yml`** (ruff check + ruff format --check + pytest, every push and PR),
+    **`docker-compose.yml`** (postgres:17 with `sql/` mounted as init scripts), **`LICENSE`** (MIT,
+    which the README's "License / provenance" section had been claiming without a file).
+- **Concepts learned:**
+  - Why `zip(..., strict=True)` is a correctness tool and not a style preference. In
+    `evaluate.run_backtest`, four sequences are zipped that are all exactly `horizon` long *by
+    contract*; without `strict`, a model returning a shorter array would have been evaluated
+    silently on fewer weeks than it was asked for, producing a better-looking metric from less
+    data. The linter flagged a latent defect, not a formatting nit.
+  - Why `residual_std` and `rmse` answer different questions: RMSE is the root mean *squared* error
+    around zero and so conflates a systematic bias with unpredictable spread, while a safety buffer
+    should cover only the part that cannot be corrected (`p2.8b`'s reasoning, now in `main`).
+  - Why a `.pth` file can be present, correct and still ignored: Python 3.14's `site` skips `.pth`
+    files the filesystem marks hidden, and on macOS the `__editable__…pth` that setuptools writes
+    carries that flag — so `pip install -e .` reports success and the package stays unimportable.
+    Diagnosed with `python -v` ("Skipping hidden .pth file") and `ls -lO`, fixed with
+    `chflags nohidden`, and documented in the README rather than worked around silently. The flag
+    came back on a later run, so the note matters.
+- **Checks run and actual results:** `ruff check .` → **All checks passed**;
+  `ruff format --check .` → **93 files already formatted**; `python -m pytest` → **184 passed**
+  (176 before the `p2.8b` merge, which brought 8 tests), with **0 `DeprecationWarning`** (was 2 —
+  `pd.Timedelta(days=N)` routes through NumPy's deprecated unit-less timedelta path, documented to
+  become an error; `pd.Timedelta(N, unit="D")` does not). `pip install -e .` then an import *and* a
+  script run with `PYTHONPATH` unset. The local database was queried directly to confirm the
+  fixture still holds what the documents claim: 1 680 projected-inventory rows, **87 360** backtest
+  rows, 600 scenario rows, 24 958 demand rows.
+- **Not done, stated rather than implied:**
+  - **No dashboard screenshots.** The `claude-in-chrome` extension was not connected this session
+    (same blocker class as the P2.5/P2.6/P1.6 sessions). The README deliberately references no
+    image file, so nothing is broken — but a reader still cannot see the dashboard without
+    installing PostgreSQL, which is exactly the gap screenshots were meant to close.
+  - **`docker-compose.yml` has never been executed.** The Docker daemon was not running on this
+    machine. Its central assumption was checked statically instead — `sql/` contains no
+    `CREATE ROLE` or `GRANT` (so the init scripts apply as-is under the compose role) and the
+    `001`…`007` prefixes give the correct order — but "verified by reading" is not "verified by
+    running", and the README presents it as a supported path.
+  - Port 5433 is already taken on this machine by the project's own development instance, so the
+    compose service would collide here; noted in the file itself with how to change it.
+- **Next task:** P3.1 — Odoo data and API basics. Before that, two P2.9 acceptance criteria are
+  still open by design: the spoken checkpoint (leakage, split strategy, metrics) and the reviewer
+  agent pass.

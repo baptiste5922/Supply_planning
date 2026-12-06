@@ -13,6 +13,10 @@
 #
 # To re-apply the schema from scratch:  docker compose down -v && docker compose up -d
 # (-v destroys the volume and therefore all loaded data — that is the point.)
+#
+# If 5433 is already taken on your machine — this project's own development
+# instance happens to use it — change the left-hand side of the port mapping
+# below and PGPORT in your .env to match. Nothing else depends on the number.
 
 services:
   postgres:

@@ -305,11 +305,58 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   Full suite re-run 2026-12-06: 176 passed.
 
 ### P2.9 — Publish and explain milestone
-- Status: TODO
+- Status: IN_PROGRESS (2026-12-06)
+- Scope, agreed with the user: close the Phase 2 milestone **and** make the repository presentable
+  to an industrial recruiter before Phase 3 starts — the public GitHub repository was 10 commits
+  behind (`origin/main` at `b6790c2`, end of P1.7), so neither Phase 2 nor the P1.6 dashboard was
+  visible to anyone opening the link.
 - Acceptance criteria:
-  - README documents validation design and baseline comparison.
-  - User can explain leakage, the split strategy and the chosen metrics.
-  - Reviewer agent has no unresolved blockers.
+  - README documents validation design and baseline comparison. **Met** — `README.md` "Results on
+    the committed fixture" states the rolling-origin design, the baseline comparison and the
+    order-quantity consequence, each linking to `docs/FORECAST_EXPERIMENT.md` §7 rather than
+    restating it; the full reasoning moved to `docs/CASE_STUDY.md`.
+  - User can explain leakage, the split strategy and the chosen metrics. **Pending** — spoken
+    checkpoint, not a file.
+  - Reviewer agent has no unresolved blockers. **Pending**.
+- Delivered in this task:
+  - Documentation figures consolidated to one home each (`docs/BUSINESS_RULES.md` §4.5 for the
+    Phase 1 KPIs, `docs/FORECAST_EXPERIMENT.md` §7 for every forecast and scenario figure), and two
+    real documentation defects fixed on the way: `docs/ARCHITECTURE.md` named a table
+    (`analytics.fct_demand_forecast`) that was never built, and the two Phase 2 output tables had
+    no field definitions at all — now `docs/DATA_DICTIONARY.md` §9–§10.
+  - `README.md` 528 → ~215 lines; `docs/CASE_STUDY.md` (new) holds the per-task narratives.
+  - `docs/PROJECT_BRIEF.md` target role reframed to production and supply-chain planning roles,
+    with no claim about any sector's systems.
+  - `pyproject.toml` (packaging, pytest config, ruff config, `dev` extra), `pytest.ini` deleted,
+    `ruff format` applied repo-wide, and every lint finding fixed rather than silenced — including
+    five `zip(..., strict=True)` call sites, one of which (`evaluate.run_backtest`) would have
+    silently evaluated a short forecast on fewer weeks than it was asked for.
+  - `.github/workflows/ci.yml` (ruff + pytest on every push and PR), `docker-compose.yml`
+    (postgres:17, `sql/` applied as init scripts, so the demo runs from a clean clone without a
+    local PostgreSQL), `LICENSE` (MIT).
+  - The `p2.8b-pack-safety-stock-exploration` branch, unmerged across two sessions, merged into
+    `main` (`planning/safety_stock.py`, `metrics.residual_std`, `models.mean_forecast`, two
+    notebooks, `ASM-08` revised to a flat 95%). `p1.6-power-bi-report` deleted, already merged.
+- Checks run: `ruff check .` clean, `ruff format --check .` clean, `python -m pytest` **184
+  passed** (176 before the `p2.8b` merge), 0 `DeprecationWarning` (was 2), `pip install -e .`
+  followed by an import and a script run with `PYTHONPATH` unset.
+- Not done, and why: **dashboard screenshots** — the `claude-in-chrome` extension was not
+  connected this session (same blocker class as several earlier sessions), so no capture was
+  possible; the README deliberately references no image file, so nothing is broken. **The
+  `docker-compose.yml` has not been executed**: the Docker daemon was not running on this machine.
+  Its SQL-init assumption was verified statically (no `CREATE ROLE`/`GRANT` anywhere in `sql/`,
+  `001`…`007` ordering correct) but the stack has never actually been brought up — stated here
+  rather than implied by its presence in the README.
+
+### Candidate task — wire the Phase 2 forecast into the Phase 1 planning run
+- Status: TODO (not scheduled; recorded so it stops being buried inside P1.6's narrative)
+- Problem: `planning/run.py` reads *future* weeks straight from `analytics.fct_demand_actual`, so
+  every number on the Control Tower's Shortage & Coverage tab — weeks of cover, the shortage
+  counts, the structural/actionable split — silently assumes perfect knowledge of future demand.
+  It is P2.4's `oracle` scenario, unlabelled. Disclosed in the module's own docstring since P1.5.
+- Why it was deferred twice: it changes a `DONE` Phase 1 deliverable and risks blurring the
+  forecasting/replenishment separation P2.4 deliberately maintains. The same decision also covers
+  whether `planning/safety_stock.py`'s measured recommendation replaces the flat `ASM-03`.
 
 ## Phase 3 — ERP-to-APS Digital Transformation Simulator (35–55 hours)
 
