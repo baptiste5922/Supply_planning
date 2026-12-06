@@ -328,6 +328,38 @@ SKUs with negative R² were essentially unaffected, confirming their problem was
 censoring — carried forward as an open question (P2.8: would a different model per product do
 better than one global model?), not silently folded into this task.
 
+### P2.8 — Per-product ("champion") model selection
+
+P2.7 left an open question: `holt_winters_52` wins overall but never on `PACK`, and 23-25 SKUs
+stay at a negative R² even under the best global model. Would letting each SKU pick its own
+best-performing model do better than forcing one model on all 120? Picking "whichever model had
+the lowest backtest MAE" on the same folds that then score it is optimistic by construction —
+a *selection* leakage risk, distinct from P2.1-P2.7's temporal leakage. `src/supply_planning/
+forecasting/champion_selection.py` resolves this with a **nested, leave-one-fold-out** scheme:
+for each of the 8 rolling-origin folds in turn, the champion per SKU is chosen using only the
+*other* 7 folds, then scored only on the one fold held out from that choice — every fold gets a
+turn as the honest, never-seen-during-selection test. The candidate pool was deliberately reduced
+to `holt_winters_52`, `holt`, `croston`, `naive` (dropping `seasonal_naive`, `holt_winters_4`,
+`polynomial`, which are never the lowest-MAE model on more than a handful of SKUs and never on
+`PACK`) — a scope cut for legibility, not a compute saving, since nothing here refits a model;
+it only re-slices the already-persisted `analytics.fct_forecast_backtest`. Reproducible in
+`notebooks/p2_8_champion_model_selection.ipynb`.
+
+| metric | always `holt_winters_52` | nested per-SKU selection |
+|---|---|---|
+| Overall MAE / RMSE / R² | 2.589 / 3.671 / 0.852 | **2.536 / 3.628 / 0.856** |
+| `PACK` family pooled R² | 0.270 | **0.481** |
+| `PACK` SKUs with a higher R² than the global model | — | **20/20** |
+| `PACK` SKUs reaching a *positive* R² | 0/20 | **0/20** |
+
+**Reported honestly**: per-SKU selection beats the single global model by a small, real margin
+(not inflated by leakage), and only 174 of 960 (fold, product) decisions (18%) actually switch
+away from `holt_winters_52` — almost all of them on `PACK` (`holt`, `croston`). On `PACK`
+specifically, nested selection improves *every single one* of the 20 SKUs over the global model,
+but **none of them cross into a positive R²** either way. Model choice helps, but is not the
+root cause of `PACK` being hard to forecast with this candidate pool — that remains an open,
+disclosed limitation, not something this task fixes.
+
 ## Getting started
 
 Tested on macOS with Python 3.14.3 and PostgreSQL installed via Homebrew.

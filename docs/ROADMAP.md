@@ -230,21 +230,27 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   and the 2026-12-01 session log entry.
 
 ### P2.8 — Per-product model selection ("champion" per SKU)
-- Status: TODO
+- Status: DONE
 - Trigger: user's follow-up question after P2.7 - given P2.3 already shows per-SKU performance
   varies a lot (24-25 of 120 products have negative R² even for the best overall model,
   concentrated in PACK and a few erratic SKUs), would choosing a different model per product do
   better than forcing one global model on all 120?
-- Open design question to resolve before implementing: selecting each product's best model using
-  the same folds that also judge the final result is a leakage risk of a different kind than
-  P2.2-P2.7's (selection leakage, not temporal leakage) - needs a nested or held-out-fold scheme,
-  not just "pick whichever model had the lowest backtest MAE."
-- Acceptance criteria (draft, to confirm with the user before implementing):
-  - The selection method and its own validation split are decided and disclosed before any code.
-  - Compared honestly against always using the single best global model (`holt_winters_52`), not
-    assumed better by construction.
-  - PACK family and the other negative-R² SKUs are the specific test of whether this helps -
-    P2.7 already showed their problem is not stockout censoring.
+- Design decided with the user before implementing: nested, leave-one-fold-out selection
+  (`src/supply_planning/forecasting/champion_selection.py`) - for each of the 8 rolling-origin
+  folds, the champion per SKU is chosen using only the other 7 folds, then scored only on the one
+  held out from that choice. Candidate pool reduced to `holt_winters_52`, `holt`, `croston`,
+  `naive` (not all 7 P2.3-P2.6 models) - a legibility scope cut, not a compute saving, confirmed
+  with the user: nothing is refit, this only re-slices the already-persisted
+  `analytics.fct_forecast_backtest`.
+- Result, reported honestly (`notebooks/p2_8_champion_model_selection.ipynb`, `README.md`
+  "P2.8"): nested selection beats always-`holt_winters_52` by a small, real margin (MAE
+  2.536 vs 2.589, R² 0.856 vs 0.852), with only 174/960 (fold, product) decisions actually
+  switching, almost all on PACK. On PACK, every one of the 20 SKUs improves over the global
+  model, but **none reach a positive R²** either way - model choice helps but is not PACK's root
+  cause, confirming and extending P2.7's finding rather than reversing it.
+- Tests: `tests/test_champion_selection.py` - 4 tests, including one that proves a model perfect
+  *on* the held-out fold itself is never selected for it (the core leakage-safety property).
+  Full suite re-run 2026-12-06: 171 passed.
 
 ### P2.9 — Publish and explain milestone
 - Status: TODO
