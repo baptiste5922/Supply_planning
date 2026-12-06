@@ -4,15 +4,18 @@
 > **synthetic**. See `docs/BUSINESS_RULES.md` for the business frame and `docs/DATA_DICTIONARY.md`
 > for the field-level source of every table named below.
 
-- **Status:** v1 — P1.6, **blocked**, paused. §1–§3 (semantic model, DAX measures, page spec) are
-  written and the §2 validation queries have been run against the local dev database. **The
-  `.pbix` itself does not exist yet.** Two build paths were tried and both are genuinely blocked,
-  not just inconvenient — see §4.1 below. §4.2 is the checklist to execute once either path is
-  unblocked. The roadmap (`docs/ROADMAP.md`) keeps P1.6 at `BLOCKED`, not `DONE`, until that
-  happens — a specification is not a report, and P1.6's acceptance criteria explicitly require
-  screenshots.
+- **Status:** v1 — **superseded, 2026-12-06.** P1.6's actual deliverable is now
+  `dashboard/pages/1_Control_Tower.py` (Streamlit), per `docs/ROADMAP.md`'s P1.6 entry — the two
+  build paths below (§4.1) stayed genuinely blocked (no Windows, no work/school Microsoft
+  account), the same environmental reason Phase 2 already worked around with Streamlit (P2.5).
+  This document is kept **in full, unmodified below this notice**, as a reference spec: §1–§3's
+  semantic model, DAX measures and page design are still a faithful description of what a future
+  Power BI build would look like if either blocker is ever resolved, and §2's validation queries
+  are exactly what the Streamlit dashboard was checked against (see the P1.6 roadmap entry and
+  the 2026-12-06 session log for the reconciled numbers). Nothing past this notice was rewritten.
 - **Date:** 2026-11-11 (model and measures), 2026-11-17 (page spec, SQL validation run, build
-  checklist), 2026-11-22 (Power BI Service path attempted and found blocked)
+  checklist), 2026-11-22 (Power BI Service path attempted and found blocked), 2026-12-06
+  (superseded by the Streamlit dashboard, document kept as reference)
 - **Scope:** the semantic model, DAX measures and report-page specification for the Phase 1
   Control Tower report. Built in Power BI Desktop (Windows VM), published to Power BI Service.
 
