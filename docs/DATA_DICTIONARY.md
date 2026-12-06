@@ -5,11 +5,11 @@
 > assumptions register, and `docs/ARCHITECTURE.md` for the three-schema data flow this dictionary
 > feeds into.
 
-- **Status:** v1 — P1.1
-- **Date:** 2026-10-21
-- **Scope:** the canonical field definitions for Phase 1 (Supply Planning Control Tower) only.
-  This is the level of detail P1.2 will translate directly into `CREATE TABLE` statements under
-  `sql/`.
+- **Status:** v2 — P1.1, extended 2026-12-06 by P2.9 with the two Phase 2 output tables (§9, §10)
+- **Date:** 2026-10-21, amended 2026-12-06
+- **Scope:** the canonical field definitions for every table in `clean`/`analytics` — Phase 1
+  (Supply Planning Control Tower, §1–§8) and the Phase 2 forecasting outputs (§9–§10). This is
+  the level of detail that translates directly into the `CREATE TABLE` statements under `sql/`.
 
 ## 0. How to read this document
 
@@ -21,9 +21,11 @@
   onto the business fields defined here.
 - **Missing-data rule** is listed explicitly per table/field because the project rule is "report,
   never guess" — see `docs/ARCHITECTURE.md` §2, ingestion "does not" column.
-- `fct_demand_forecast` (Phase 2, see P2.2) is not yet in scope and intentionally **not** defined
-  here — defining it before the forecasting logic that produces it exists would mean guessing its
-  shape. `fct_projected_inventory`, the P1.5 planning output, **is** now defined — see §8.
+- **Phase 2's output tables are defined in §9 and §10.** They were deliberately left undefined
+  until the forecasting logic that produces them existed, rather than guessed at in advance —
+  which is also why they are named for what they hold (a *backtest*, a *scenario*) and not the
+  single `fct_demand_forecast` table P2.2 originally sketched. No table of that name exists.
+- `fct_projected_inventory`, the P1.5 planning output, is defined in §8.
 
 ---
 
@@ -252,7 +254,68 @@ future demand is known.
 
 ---
 
-## 9. Keys and grain, at a glance
+## 9. `fct_forecast_backtest` (P2.3 output)
+
+**Grain:** one row per `origin_week` × `product_id` × `week_start_date` × `model` — one rolling
+origin's one forecasted week, for one SKU, under one model. The origin is part of the key for the
+same reason as in §8: eight folds coexist rather than overwriting each other, which is what makes
+a rolling-origin evaluation possible at all.
+
+On the committed fixture this is 8 origins × 120 SKUs × 13 weeks × 7 models = **87 360 rows**.
+
+| Field | Type | Nullable | Key | Unit | Description |
+|---|---|---|---|---|---|
+| `origin_week` | date | no | **PK, FK → dim_calendar** | — | The fold's cut-off Monday: everything strictly before it is training data, everything from it onward is held out. |
+| `product_id` | text | no | **PK, FK → dim_product** | — | |
+| `week_start_date` | date | no | **PK, FK → dim_calendar** | — | The forecasted week. |
+| `model` | text | no | **PK** | — | `naive`, `seasonal_naive`, `holt`, `holt_winters_52`, `holt_winters_4`, `croston`, `polynomial`, enforced by `CHECK`. `holt_winters_4` is kept only as a before/after comparison point against the real annual period, not as a candidate in its own right. |
+| `family` | text | no | — | — | Denormalised from `dim_product` so the dashboard can filter by family without a join. |
+| `lead_week` | integer | no | — | weeks | `1`–`13`: how far ahead of `origin_week` this forecast reaches. Lets error be reported by horizon, which is what a planner actually cares about. |
+| `was_stocked_out` | boolean | no | — | — | Denormalised from `fct_demand_actual`. Marks a week whose *recorded* demand is censored (understated). Used to report error on that segment separately — never to drop the row. |
+| `actual_units` | integer | no | — | piece | The recorded demand the forecast is graded against. **Never corrected**, even when `was_stocked_out` is true (`ASM-12`): there is no way to know true demand, only to avoid feeding a known-biased number into a *fit*. |
+| `forecast_units` | double precision | **yes** | — | piece | **`NULL` when a model genuinely failed to fit** that fold/SKU — `holt_winters_forecast` returns `NaN` rather than raising (`src/supply_planning/forecasting/models.py`). A disclosed property of the model, recorded rather than hidden by dropping the row. |
+| `computed_at` | timestamptz | no | — | — | When the backtest that wrote this row ran. |
+
+**Column-name gotcha, stated because it bites:** `load_backtest_results`
+(`src/supply_planning/forecasting/persistence.py`) renames `actual_units`/`forecast_units` back to
+`actual`/`forecast` on read, because that is what the in-memory output of `evaluate.run_backtest`
+and the metric functions in `forecasting/metrics.py` are written against. Without the rename the
+same metric code would behave differently on live versus saved results, which would defeat the
+purpose of reconciling a dashboard to saved evaluation results.
+
+**Idempotency:** written through the same `upsert_rows` helper as P1.4/P1.5, so re-running a
+notebook overwrites its own rows and never duplicates them.
+
+---
+
+## 10. `fct_replenishment_scenario` (P2.4 output)
+
+**Grain:** one row per `planning_origin_date` × `product_id` × `scenario` — one scenario's
+replenishment outcome for one SKU at one planning origin. On the committed fixture this is
+1 origin (`2026-06-22`) × 120 SKUs × 5 scenarios = **600 rows**.
+
+| Field | Type | Nullable | Key | Unit | Description |
+|---|---|---|---|---|---|
+| `planning_origin_date` | date | no | **PK, FK → dim_calendar** | — | The Monday the scenario was planned from. |
+| `product_id` | text | no | **PK, FK → dim_product** | — | |
+| `scenario` | text | no | **PK** | — | `oracle`, `naive`, `seasonal_naive`, `holt_winters_52`, `croston`, enforced by `CHECK`. **`oracle` is a perfect-information upper bound, never a usable policy** — it is the stand-in P1.5 used before any forecast existed, kept only as the reference every real scenario is measured against. |
+| `family` | text | no | — | — | Denormalised from `dim_product`. |
+| `has_shortage` | boolean | no | — | — | Whether this scenario's projected inventory breaches safety stock anywhere in the 13-week horizon. |
+| `shortage_week` | integer | **yes** | — | weeks | `1`–`13`, the first breaching week. `NULL` when `has_shortage` is false. |
+| `shortage_units` | integer | no | — | piece | `0` when there is no shortage — a known zero, not a gap. |
+| `proposed_quantity` | integer | no | — | piece | The suggested order quantity, after MOQ rounding (`ASM-07`). `0` when no order is proposed. |
+| `is_feasible` | boolean | **yes** | — | — | Whether the order could actually arrive before the shortage week, given the family's lead time (`ASM-04`). **`NULL` when no order was proposed** — deliberately distinct from `false`, the same "legitimate `NULL` depending on context" pattern as `dim_product.size` and `fct_projected_inventory.weeks_of_cover`. |
+| `missing_lead_time` | boolean | no | — | — | True when the product's family has no entry in the lead-time configuration: the shortage is still computed, the order suggestion is not. Reported, never silently defaulted. |
+| `computed_at` | timestamptz | no | — | — | |
+
+**What this table is for:** it is what turns a forecast-accuracy number into a business statement.
+Comparing each scenario's `proposed_quantity` against the `oracle`'s, for the same SKU and origin,
+measures how much a better forecast changes the *purchasing decision* — not just the error metric.
+See `docs/FORECAST_EXPERIMENT.md` §7.
+
+---
+
+## 11. Keys and grain, at a glance
 
 | Table | Primary key | Grain in words |
 |---|---|---|
@@ -264,8 +327,10 @@ future demand is known.
 | `fct_purchase_order_line` | `order_id`, `product_id` | one product line on one purchase order |
 | `fct_capacity` | `site_id`, `family`, `week_start_date` | one family's capacity, one site, one week |
 | `fct_projected_inventory` | `planning_origin_date`, `product_id`, `week_start_date` | one SKU, one week, one planning run |
+| `fct_forecast_backtest` | `origin_week`, `product_id`, `week_start_date`, `model` | one SKU, one forecasted week, one fold, one model |
+| `fct_replenishment_scenario` | `planning_origin_date`, `product_id`, `scenario` | one SKU, one planning run, one scenario |
 
-## 10. Carried over from P1.1 into P1.2
+## 12. Carried over from P1.1 into P1.2
 
 - `dim_product.family` must be constrained to the four known codes (`CHECK` or lookup table — a
   decision for P1.2, not this document).

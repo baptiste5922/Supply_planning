@@ -100,10 +100,9 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   `ASM-06`, `cancelled_by_alpiflow` excluded from the denominator). The three report pages, their
   filters and every disclosure text box from `docs/POWER_BI_REPORT.md` §3 are reproduced as three
   Streamlit tabs.
-- Verified: the dashboard's numbers were checked live in a browser against the exact validation
-  results already recorded in `docs/POWER_BI_REPORT.md` §3.4 — Weeks of Cover avg **1.98** (120
-  rows, 0 `no_forward_demand`), **117** SKUs with shortage, capacity utilisation FOOT/2026-06-15
-  **122.3%**, supplier OTIF overall **71/215 = 33.0%** — all four reconciled exactly. One real
+- Verified: the dashboard's numbers were checked live in a browser against SQL run directly
+  against the `analytics` schema — all four KPIs reconciled exactly (the values are in
+  `docs/BUSINESS_RULES.md` §4.5, their single home; not restated here). One real
   bug was caught and fixed during this check: the Weeks of Cover KPI card first averaged
   `reporting.weeks_of_cover_by_family`'s per-family averages (1.87, wrong — silently re-weights
   every family equally) instead of averaging every selected SKU's row directly (1.98, matches the
@@ -184,9 +183,11 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   `holt_winters_52` (a real annual seasonal period, finally testable) is the clear best model
   (MAE 2.67, R² 0.84); `seasonal_naive` (also newly computable) is second-best with no fitting
   at all. The user's polynomial-regression question was tested empirically - it did not
-  diverge as predicted on this data, but still loses to both seasonal-aware models. See
-  README.md "P2.3 — Baseline vs. statistical models" and the 2026-11-27/28/30 session log
-  entries.
+  diverge as predicted on this data, but still loses to both seasonal-aware models. See the
+  2026-11-27/28/30 session log entries.
+- **These two findings are dated snapshots, superseded by P2.7's censoring correction** (which
+  moved `holt_winters_52` to MAE 2.589 / R² 0.852). The current, maintained model comparison is
+  `docs/FORECAST_EXPERIMENT.md` §7.0 — read that for today's numbers.
 
 ### P2.4 — Translate forecast into planning scenarios
 - Status: DONE (2026-11-29)
@@ -203,8 +204,11 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
 - Re-run finding (P2.6, 208-week fixture, scenario set updated to oracle/naive/seasonal_naive/
   holt_winters_52/croston, same origin 2026-06-22 now with 195 training weeks, 2026-12-01): the
   P2.3 ranking survives at the replenishment-decision layer by a much wider margin -
-  holt_winters_52 0.59 < seasonal_naive 0.68 < croston 1.02 < naive 2.05 mean absolute units. See
-  README.md "P2.4 — Replenishment scenarios" and the 2026-11-29/2026-12-01 session log entries.
+  holt_winters_52 0.59 < seasonal_naive 0.68 < croston 1.02 < naive 2.05 mean absolute units.
+  See the 2026-11-29/2026-12-01 session log entries.
+- **Both findings above are dated snapshots, superseded by P2.7** (which moved the ranking to
+  0.100 < 0.167 < 1.108 < 2.050). The current, maintained table is
+  `docs/FORECAST_EXPERIMENT.md` §7.2.
 
 ### P2.5 — Integrate forecast outputs into reporting
 - Status: DONE (2026-11-29)
@@ -240,10 +244,10 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   - `inventory_snapshot`, `purchase_order_line` and `capacity` are untouched (user-scoped
     decision: demand history only, not a full fixture regeneration).
   - A real annual seasonal period becomes testable (Holt-Winters `seasonal_periods=52`), and
-    the P2.3 model comparison (including the user's polynomial-regression question) is re-run
-    and reported honestly, whatever the result.
-  - Every number this produces is a disclosed, verified finding - not assumed better just
-    because there is more data.
+    the P2.3 model comparison (including the user's polynomial-regression question) is re-run,
+    whatever the result.
+  - Every number this produces is verified against the data, not assumed better just because
+    there is more of it.
 
 ### P2.7 — Correct stockout-censored demand before model fitting
 - Status: DONE (2026-12-01)
@@ -266,21 +270,21 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
     real 8-fold backtest before committing to the design.
   - Oracle (P2.4) and the evaluation target (`actual`, P2.3) are never corrected - only a model's
     training input.
-  - Every number re-run after the change is reported honestly, including where it got worse.
-- Finding (real, not assumed): overall accuracy improved modestly (`holt_winters_52` MAE 2.67→2.59,
+  - Every number re-run after the change is reported, including where it got worse.
+- Finding: overall accuracy improved modestly (`holt_winters_52` MAE 2.67→2.59,
   R² 0.84→0.852) and the P2.4 replenishment decision improved dramatically (mean abs. order-qty
   error vs. oracle 0.59→**0.10**, seasonal_naive 0.68→0.17) - but the censored-week *segment itself*
   got measurably **worse** (R² −1.34→−1.48, MAE 6.64→6.89): a model trained to predict true demand
   instead of censored demand now disagrees more, not less, with the still-artificially-low recorded
   actual it is scored against on exactly those weeks. PACK family (R² 0.26→0.27) and the
   negative-R² SKU count (24→25) were essentially unaffected - confirming those were never a
-  censoring problem to begin with, see P2.8. See README.md "P2.7 — Stockout-censoring correction"
-  and the 2026-12-01 session log entry.
+  censoring problem to begin with, see P2.8 and `docs/FORECAST_EXPERIMENT.md` §7.3. Full
+  investigation in the 2026-12-01 session log entry.
 
 ### P2.8 — Per-product model selection ("champion" per SKU)
-- Status: DONE
+- Status: DONE (2026-12-06)
 - Trigger: user's follow-up question after P2.7 - given P2.3 already shows per-SKU performance
-  varies a lot (24-25 of 120 products have negative R² even for the best overall model,
+  varies a lot (25 of 120 products have negative R² even for the best overall model,
   concentrated in PACK and a few erratic SKUs), would choosing a different model per product do
   better than forcing one global model on all 120?
 - Design decided with the user before implementing: nested, leave-one-fold-out selection
@@ -290,15 +294,15 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   `naive` (not all 7 P2.3-P2.6 models) - a legibility scope cut, not a compute saving, confirmed
   with the user: nothing is refit, this only re-slices the already-persisted
   `analytics.fct_forecast_backtest`.
-- Result, reported honestly (`notebooks/p2_8_champion_model_selection.ipynb`, `README.md`
-  "P2.8"): nested selection beats always-`holt_winters_52` by a small, real margin (MAE
-  2.536 vs 2.589, R² 0.856 vs 0.852), with only 174/960 (fold, product) decisions actually
-  switching, almost all on PACK. On PACK, every one of the 20 SKUs improves over the global
-  model, but **none reach a positive R²** either way - model choice helps but is not PACK's root
-  cause, confirming and extending P2.7's finding rather than reversing it.
+- Result (`notebooks/p2_8_champion_model_selection.ipynb`; numbers in
+  `docs/FORECAST_EXPERIMENT.md` §7): nested selection beats always-`holt_winters_52` by a small,
+  real margin, with only 174 of 960 (fold, product) decisions actually switching - 160 of those
+  on PACK. On PACK, every one of the 20 SKUs improves over the global model, but **none reach a
+  positive R²** either way: model choice helps but is not PACK's root cause, confirming and
+  extending P2.7's finding rather than reversing it.
 - Tests: `tests/test_champion_selection.py` - 4 tests, including one that proves a model perfect
   *on* the held-out fold itself is never selected for it (the core leakage-safety property).
-  Full suite re-run 2026-12-06: 171 passed.
+  Full suite re-run 2026-12-06: 176 passed.
 
 ### P2.9 — Publish and explain milestone
 - Status: TODO

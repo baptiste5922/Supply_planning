@@ -1,8 +1,13 @@
-# Forecast experiment design (P2.2)
+# Forecast experiment design and results
 
-This document fixes *what* Phase 2 forecasts and *how it is evaluated*, before any model is
-built (P2.3). The goal is to make leakage impossible by construction rather than something a
-model builder has to remember to avoid.
+- **Status:** design fixed in P2.2; validation design amended by P2.6 (208-week history) and P2.7
+  (censoring correction); results section (§7) current as of P2.8, re-derived 2026-12-06 (P2.9)
+- **Scope:** §1–§6 are the experiment *design*, written before any model was built. §7 is the
+  *result*, and is the single home for every forecast and scenario figure in the repository.
+
+§1–§6 fix *what* Phase 2 forecasts and *how it is evaluated*, before any model exists (P2.3). The
+goal is to make leakage impossible by construction rather than something a model builder has to
+remember to avoid.
 
 ## 1. Target and grain
 
@@ -139,12 +144,38 @@ session log entry for the full numbers.
 - Replenishment logic (lead time, stock position, order quantities) — P2.4, and deliberately a
   separate component from the forecast itself.
 
-## 7. Model-quality assessment and possible trajectories (after P2.7)
+## 7. Model-quality assessment (after P2.8)
 
 A plain answer to "is the model good enough," kept in one place rather than scattered across
 session log entries, so it does not have to be reconstructed from scratch next time the question
-comes up (`docs/SESSION_LOG.md`'s 2026-12-01 entries have the full investigation this section
-summarises).
+comes up (`docs/SESSION_LOG.md`'s 2026-12-01 and 2026-12-06 entries have the full investigations
+this section summarises).
+
+**This section is the single home for every forecast and scenario figure in the repository.**
+`README.md` quotes the headlines and links here; nothing restates these tables. All values below
+were re-derived from `analytics.fct_forecast_backtest` / `analytics.fct_replenishment_scenario`
+on 2026-12-06 (P2.9), not carried over from an earlier draft.
+
+### 7.0 The comparison, in full
+
+8 rolling origins × 120 SKUs × 13 weeks × 7 models = 87 360 evaluated forecasts.
+Mean demand ≈ 11.5 units/week, so an MAE of 2.59 is ≈ 22% of the mean.
+
+| Model | MAE | R² | What it is |
+|---|---|---|---|
+| **`holt_winters_52`** | **2.589** | **0.852** | Holt-Winters, real annual period — the winner |
+| `seasonal_naive` | 2.880 | 0.822 | "same week last year" — the baseline that matters |
+| `croston` | 5.142 | 0.396 | Croston's method for intermittent demand (classic, positively biased) |
+| `polynomial` | 5.336 | 0.354 | Polynomial trend |
+| `holt_winters_4` | 5.521 | 0.203 | Holt-Winters with the old `seasonal_periods=4` stand-in |
+| `holt` | 5.536 | 0.182 | Holt's linear trend, no seasonality |
+| `naive` | 5.714 | 0.179 | "same as last week" — the floor |
+
+Two things this table is meant to settle. **A forecast does beat a naive baseline**, by a wide
+margin (MAE 2.589 vs 5.714). But **most of that gain is seasonality, not sophistication**:
+`seasonal_naive` — one line of pandas — captures 0.822 of the 0.852, and the gap between
+`holt_winters_52` and `holt_winters_4` (0.852 vs 0.203) is the same model with the wrong period.
+Getting the period right mattered more than choosing the method.
 
 ### 7.1 Where accuracy actually stands today
 
@@ -157,18 +188,51 @@ resolves:
 |---|---|---|
 | `was_stocked_out=True` weeks (3.9% of rows) | R² = **−1.48** (worse than predicting the mean) | Structural: the *evaluation target itself* is a censored (understated) number for these weeks — fixing the model cannot fix what it is graded against, see §4. |
 | `PACK` family (2,080 rows, mean demand 6.35 units — the lowest-volume family) | R² = **0.27**, far below `NUTRI`'s 0.81 | Not censoring (checked directly — P2.7's fix left this family's R² flat, 0.26→0.27). Most likely low signal-to-noise at low volume: a handful of units of noise is a much larger share of a 6-unit mean than a 26-unit one (`NUTRI`). Not yet confirmed beyond this hypothesis. |
-| 25 of 120 products (~21%) | Negative R² even for the best overall model | Overlaps partly with `PACK`, partly with a few erratic SKUs in other families (e.g. `APPAREL-002`, R² ≈ 0.02 before P2.7). One global model does not fit every SKU's actual demand pattern equally well — P2.8's open question. |
+| 25 of 120 products (~21%) | Negative R² even for the best overall model | Overlaps partly with `PACK`, partly with a few erratic SKUs in other families (e.g. `APPAREL-002`, R² ≈ 0.02 before P2.7). One global model does not fit every SKU's actual demand pattern equally well — tested in §7.3, which helps but does not close it. |
 
-### 7.2 Possible trajectories (not yet decided or implemented)
+### 7.2 Does a better forecast change the purchasing decision?
+
+Accuracy is not the deliverable; a purchase order is. At the single planning origin tested
+(`2026-06-22`, 120 SKUs), each scenario's proposed order quantity is compared against the
+`oracle`'s — a perfect-information upper bound, never a usable policy:
+
+| Scenario | Mean absolute order-quantity error vs. the oracle |
+|---|---|
+| `holt_winters_52` | **0.100** units |
+| `seasonal_naive` | 0.167 units |
+| `croston` | 1.108 units |
+| `naive` | 2.050 units |
+
+The ranking is the same as §7.0's accuracy ranking, which is the point: a better demand forecast
+translates into a visibly better purchasing decision, and the best model lands within 0.1 units
+of a planner who knew the future. **Only one planning origin was tested** — a scope cut, so this
+is a demonstrated mechanism, not a measured long-run average.
+
+### 7.3 Per-product model selection (P2.8, implemented)
+
+The third weak spot above was tested directly. Selecting a champion model per SKU carries a
+*selection*-leakage risk distinct from the temporal leakage §5 guards against, so selection is
+nested: for each of the 8 folds, each SKU's champion is chosen using only the other 7 folds, then
+scored only on the fold held out from that choice (`forecasting/champion_selection.py`;
+`tests/test_champion_selection.py` proves a model that is perfect *on* the held-out fold is never
+selected for it). Candidate pool: `holt_winters_52`, `holt`, `croston`, `naive`.
+
+| | MAE | R² |
+|---|---|---|
+| Nested per-SKU champion | **2.536** | **0.856** |
+| Always `holt_winters_52` | 2.589 | 0.852 |
+
+A small but real gain. Of 960 (fold, SKU) decisions, **174 switched** away from `holt_winters_52`
+(`holt` 99, `croston` 74, `naive` 1), and **160 of those 174 were PACK** — the selection
+independently rediscovered the weak spot §7.1 diagnosed. But on PACK, while all 20 SKUs improve,
+**0 of 20 reach a positive R²** either way. Model choice is not PACK's root cause; low
+signal-to-noise at a 6-unit mean remains the better explanation.
+
+### 7.4 Possible trajectories (not yet decided or implemented)
 
 Each of these is a real option with a real trade-off — listed here to decide from deliberately,
 not to imply any of them is already planned beyond what `docs/ROADMAP.md` records.
 
-- **P2.8 — per-product ("champion") model selection.** Already scoped as the next task. Directly
-  targets the third weak spot above. Main risk: selecting each product's best model using the
-  same folds that also judge the final result is a *selection*-leakage risk, distinct from the
-  temporal leakage §5 already guards against — needs its own held-out or nested split, not just
-  "pick whichever model had the lowest backtest MAE."
 - **Family- or volume-tiered modelling.** A narrower version of P2.8: instead of a full per-SKU
   champion search, test whether a method built for low-count series (Croston is already in the
   candidate set; a zero-inflated or count-specific model is not) does better specifically for
@@ -185,7 +249,7 @@ not to imply any of them is already planned beyond what `docs/ROADMAP.md` record
   seasonality).** §4 already names lagged `was_stocked_out` as a candidate feature nobody has
   implemented yet — distinct from P2.7 (which only touched the training *values*, never added a
   feature). Would need its own leakage check (§5's pattern) before any result from it is trusted.
-- **Accept the current state, disclosed as-is.** Also a legitimate choice: R² 0.852 overall and a
-  replenishment decision within 6 units of the oracle (P2.7's real finding) may already be enough
-  for this portfolio's purpose. Documented here so "doing nothing further" is a considered
-  decision, not an oversight.
+- **Accept the current state, disclosed as-is.** Also a legitimate choice: R² 0.856 overall and a
+  replenishment decision within 0.1 units of the oracle (§7.2) may already be enough for this
+  portfolio's purpose. Documented here so "doing nothing further" is a considered decision, not
+  an oversight.

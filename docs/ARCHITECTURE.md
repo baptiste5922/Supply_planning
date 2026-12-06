@@ -53,9 +53,11 @@ figure — thresholds, lead times and KPI formulas live in `docs/BUSINESS_RULES.
                                                              v                      │
                           ┌─────────────────┐      ┌───────────────────┐            │
                           │ 5. forecasting  │      │ analytics.        │            │
-                          │    experiments  │─────>│ fct_demand_       │────────────┘
-                          │    (Phase 2)    │      │ forecast          │
-                          └─────────────────┘      └───────────────────┘
+                          │    experiments  │─────>│ fct_forecast_     │────────────┘
+                          │    (Phase 2)    │      │   backtest        │
+                          └─────────────────┘      │ fct_replenishment_│
+                                                   │   scenario        │
+                                                   └───────────────────┘
 ```
 
 Read the diagram as a one-way street: **nothing flows right to left.** The Streamlit dashboards
@@ -126,7 +128,7 @@ keeps the demo simple, and schemas already give us the separation we need.
 |---|---|---|---|
 | `raw` | Exactly the source's grain | Source-shaped rows, loose types, plus ingestion metadata: `source_system`, `source_file`, `extracted_at`, `load_id` | No — this is the landing zone; it is what we keep |
 | `clean` | One documented grain per table, enforced by a primary key | Validated types, canonical keys, units normalised to pieces, dates as plain dates, duplicates removed | Yes, from `raw` |
-| `analytics` | Star-schema facts and dimensions, plus planning outputs | `dim_product`, `dim_calendar`, `dim_supplier`, `fct_demand_actual`, `fct_inventory_snapshot`, `fct_purchase_order_line`, `fct_capacity`, `fct_demand_forecast` (Phase 2), `fct_projected_inventory` (P1.5) | Yes, from `clean` |
+| `analytics` | Star-schema facts and dimensions, plus planning outputs | `dim_product`, `dim_calendar`, `dim_supplier`, `fct_demand_actual`, `fct_inventory_snapshot`, `fct_purchase_order_line`, `fct_capacity`, `fct_projected_inventory` (P1.5), `fct_forecast_backtest` and `fct_replenishment_scenario` (Phase 2) | Yes, from `clean` |
 
 **Why keep `raw` at all**, given it is messy by design? Because a data-quality question is always
 "was the value wrong at the source, or did my code break it?" Without `raw` you cannot answer that,
@@ -172,7 +174,7 @@ a copy.
 | Supplier lead time, MOQ | `docs/BUSINESS_RULES.md` assumptions, exposed in configuration | Configuration still wins unless Odoo holds a maintained value | Documented as an assumption (`ASM-04`, `ASM-07`); configuration is the producer because Odoo demo data has no credible lead times. |
 | Warehouse capacity | Configuration (`ASM-05`) | unchanged | Not an ERP concept here; stays an explicit assumption. |
 | Safety stock, service targets, tolerances | Configuration (`ASM-03`, `ASM-06`, `ASM-08`) | unchanged | Planning parameters belong to the planning system, not to the ERP. |
-| **Demand forecast** | **This project** (`analytics.fct_demand_forecast`) | unchanged | Produced here; never pushed to Odoo. |
+| **Demand forecast and its evaluation** | **This project** (`analytics.fct_forecast_backtest`, `analytics.fct_replenishment_scenario`) | unchanged | Produced here; never pushed to Odoo. |
 | **Projected inventory, coverage, shortages, exceptions** | **This project** (`analytics`) | unchanged | Derived values. If they disagree with a source, the source is right and our logic is wrong. |
 | KPI values shown on a dashboard | SQL in `analytics` | unchanged | Streamlit reconciles to SQL. A divergence is a dashboard bug, by definition (P1.6/P2.5 acceptance criterion). |
 
