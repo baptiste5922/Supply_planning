@@ -24,10 +24,14 @@ def test_reconstruct_replaces_censored_week_with_median_of_other_years_same_iso_
 
     corrected = reconstruct_censored_weeks(series, was_stocked_out)
 
-    assert corrected.loc[_WEEK1_2021] == 12.0  # median(10.0, 14.0) - the other ISO-week-1 years only
+    assert (
+        corrected.loc[_WEEK1_2021] == 12.0
+    )  # median(10.0, 14.0) - the other ISO-week-1 years only
     assert corrected.loc[_WEEK1_2022] == 10.0  # non-censored weeks are never touched
     assert corrected.loc[_WEEK1_2023] == 14.0
-    assert corrected.loc[_WEEK2_2021] == 99.0  # different ISO week - never a comparator, never touched
+    assert (
+        corrected.loc[_WEEK2_2021] == 99.0
+    )  # different ISO week - never a comparator, never touched
 
 
 def test_reconstruct_excludes_other_censored_weeks_from_the_comparator_set():

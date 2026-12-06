@@ -29,7 +29,7 @@ import csv
 import sys
 import uuid
 from dataclasses import fields
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -69,7 +69,7 @@ def _business_dict(row: Any) -> dict[str, str]:
 
 
 def main() -> None:
-    extracted_at = datetime.now(tz=timezone.utc)
+    extracted_at = datetime.now(tz=UTC)
     load_id = f"p2.6-history-extension-{uuid.uuid4()}"
 
     # --- 1. Calendar: regenerate over the combined range, verify no change ----
@@ -81,7 +81,8 @@ def main() -> None:
         row["calendar_date"]
         for row in existing_calendar_rows
         if (
-            combined_by_date[row["calendar_date"]].week_start_date.isoformat() != row["week_start_date"]
+            combined_by_date[row["calendar_date"]].week_start_date.isoformat()
+            != row["week_start_date"]
             or str(combined_by_date[row["calendar_date"]].iso_year) != row["iso_year"]
             or str(combined_by_date[row["calendar_date"]].iso_week_number) != row["iso_week_number"]
         )
@@ -108,11 +109,18 @@ def main() -> None:
         calendar_rows_out,
         fieldnames=list(calendar_rows_out[0].keys()),
     )
-    print(f"Wrote calendar.csv: {len(calendar_rows_out)} days ({EXTENSION_START_DATE} -> {SAMPLE_END_DATE}).")
+    print(
+        f"Wrote calendar.csv: {len(calendar_rows_out)} days "
+        f"({EXTENSION_START_DATE} -> {SAMPLE_END_DATE})."
+    )
 
     # --- 2. Demand: new weeks only, via a second, independent generator call --
     extension_weeks = sorted(
-        {row.week_start_date for row in combined_calendar if row.week_start_date < SAMPLE_START_DATE}
+        {
+            row.week_start_date
+            for row in combined_calendar
+            if row.week_start_date < SAMPLE_START_DATE
+        }
     )
     products = generate_products(seed=SAMPLE_SEED)
     new_demand_rows, edge_cases = generate_demand(

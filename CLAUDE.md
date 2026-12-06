@@ -10,7 +10,7 @@ The portfolio contains three connected projects using one fictional outdoor-prod
 2. **Demand Forecasting & Inventory Optimisation** — exploratory analysis, time-series forecasting and replenishment scenarios.
 3. **ERP-to-APS Digital Transformation Simulator** — Odoo integration, business requirements, user stories, testing and traceability.
 
-The portfolio is educational. Do not claim access to, integration with, or knowledge of Salomon/Amer Sports internal systems. The APS behaviour is a transparent simulation, not a replica of o9.
+The portfolio is educational. Do not claim access to, integration with, or knowledge of any real company's internal systems. The APS behaviour is a transparent simulation, not a replica of o9.
 
 ## Teaching contract — mandatory
 

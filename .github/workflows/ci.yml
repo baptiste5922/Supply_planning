@@ -1,0 +1,46 @@
+name: CI
+
+# Every push and every pull request. The suite is fast (under 5 seconds) and
+# needs no services, so there is no reason to run it on a subset of branches.
+# A same-repo pull request therefore runs it twice; that is accepted rather than
+# optimised away, because dropping `pull_request` would leave pull requests from
+# forks — the ones that most need checking — with no run at all.
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+
+    # No `services: postgres` on purpose. The test suite is deliberately
+    # database-free: ingestion, planning and forecasting logic are tested on
+    # hand-built DataFrames, and the database layer is exercised by the
+    # documented manual runs in the README ("Getting started", steps 4-7).
+    # A green CI here therefore means "the logic is correct", not "the demo
+    # ran" — worth knowing, and worth stating rather than implying.
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          # Matches the version the project is developed and documented on.
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -e ".[dev]"
+
+      - name: Ruff (lint and format check)
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Pytest
+        run: python -m pytest

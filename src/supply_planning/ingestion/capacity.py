@@ -55,7 +55,10 @@ def validate_rows(
         if key in duplicate_keys:
             report.add(
                 QualityIssue(
-                    TABLE_NAME, IssueKind.REJECTED, "duplicate_key", key,
+                    TABLE_NAME,
+                    IssueKind.REJECTED,
+                    "duplicate_key",
+                    key,
                     f"{key} appears more than once in this batch",
                 )
             )
@@ -63,8 +66,8 @@ def validate_rows(
 
         site_id, site_error = parse_required_text(raw_row.get("site_id"), "site_id")
         family = (raw_row.get("family") or "").strip()
-        family_error = "family is missing" if not family else check_in_set(
-            family, ALLOWED_FAMILIES, "family"
+        family_error = (
+            "family is missing" if not family else check_in_set(family, ALLOWED_FAMILIES, "family")
         )
         week_start_date, date_error = parse_date(raw_row.get("week_start_date"), "week_start_date")
         available_capacity_units, available_error = parse_int(
@@ -74,13 +77,17 @@ def validate_rows(
             raw_row.get("planned_load_units"), "planned_load_units", minimum=0
         )
 
-        errors = [e for e in (site_error, family_error, date_error, available_error, planned_error) if e]
+        errors = [
+            e for e in (site_error, family_error, date_error, available_error, planned_error) if e
+        ]
         if week_start_date is not None and week_start_date not in known_calendar_dates:
             errors.append(f"unknown week_start_date {week_start_date} (not in clean.calendar)")
 
         if errors:
             report.add(
-                QualityIssue(TABLE_NAME, IssueKind.REJECTED, "invalid_capacity", key, "; ".join(errors))
+                QualityIssue(
+                    TABLE_NAME, IssueKind.REJECTED, "invalid_capacity", key, "; ".join(errors)
+                )
             )
             continue
 

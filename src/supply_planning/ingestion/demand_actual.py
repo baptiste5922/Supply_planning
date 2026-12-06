@@ -52,7 +52,10 @@ def validate_rows(
         if key in duplicate_keys:
             report.add(
                 QualityIssue(
-                    TABLE_NAME, IssueKind.REJECTED, "duplicate_key", key,
+                    TABLE_NAME,
+                    IssueKind.REJECTED,
+                    "duplicate_key",
+                    key,
                     f"{key} appears more than once in this batch",
                 )
             )
@@ -73,7 +76,9 @@ def validate_rows(
 
         if errors:
             report.add(
-                QualityIssue(TABLE_NAME, IssueKind.REJECTED, "invalid_demand_actual", key, "; ".join(errors))
+                QualityIssue(
+                    TABLE_NAME, IssueKind.REJECTED, "invalid_demand_actual", key, "; ".join(errors)
+                )
             )
             continue
 

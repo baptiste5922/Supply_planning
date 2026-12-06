@@ -40,7 +40,7 @@ historical-data generator - all three keep using the existing flat assumption.
 from __future__ import annotations
 
 import math
-from typing import Mapping
+from collections.abc import Mapping
 
 import pandas as pd
 
@@ -72,12 +72,16 @@ def recommend_safety_stock(
         current_weeks = current_safety_stock_weeks[family]
 
         recommended_units = z * std * math.sqrt(lead_time)
-        recommended_weeks = recommended_units / average_demand if average_demand > 0 else float("nan")
+        recommended_weeks = (
+            recommended_units / average_demand if average_demand > 0 else float("nan")
+        )
         # `std` can be NaN (e.g. a model that never converged for this SKU on any
         # fold, same situation `champion_selection.py` documents as a disclosed
         # precondition) - `round(nan)` raises `ValueError`, so that case is
         # surfaced as a NaN row instead, not hidden and not a crash.
-        recommended_units_rounded = recommended_units if math.isnan(recommended_units) else round(recommended_units)
+        recommended_units_rounded = (
+            recommended_units if math.isnan(recommended_units) else round(recommended_units)
+        )
 
         rows.append(
             {

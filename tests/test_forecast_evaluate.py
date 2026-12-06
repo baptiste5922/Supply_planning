@@ -79,5 +79,7 @@ def test_run_backtest_carries_was_stocked_out_for_the_forecasted_week():
     results = run_backtest(df, splits, models)
 
     stocked_out_week = WEEKS[7]
-    rows = results[(results["product_id"] == "P1") & (results["week_start_date"] == stocked_out_week)]
+    rows = results[
+        (results["product_id"] == "P1") & (results["week_start_date"] == stocked_out_week)
+    ]
     assert (rows["was_stocked_out"]).all()

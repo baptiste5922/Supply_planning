@@ -150,7 +150,8 @@ def find_outliers_iqr(df: pd.DataFrame, *, multiplier: float = 1.5) -> pd.DataFr
         iqr = q3 - q1
         bounds = OutlierBounds(lower=q1 - multiplier * iqr, upper=q3 + multiplier * iqr)
         out_of_bounds = product_rows[
-            (product_rows["units_sold"] < bounds.lower) | (product_rows["units_sold"] > bounds.upper)
+            (product_rows["units_sold"] < bounds.lower)
+            | (product_rows["units_sold"] > bounds.upper)
         ].copy()
         out_of_bounds["lower_bound"] = bounds.lower
         out_of_bounds["upper_bound"] = bounds.upper

@@ -17,9 +17,9 @@ caller never passes an incomplete one.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Mapping
 
 from .projected_inventory import ProjectedInventoryWeek, first_shortage_week
 

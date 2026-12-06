@@ -32,7 +32,9 @@ def compute_weeks_of_cover(
     weekly_demand: Mapping[date, int],
 ) -> CoverageResult:
     if len(horizon_weeks) != HORIZON_WEEKS:
-        raise ValueError(f"horizon_weeks must have exactly {HORIZON_WEEKS} weeks, got {len(horizon_weeks)}")
+        raise ValueError(
+            f"horizon_weeks must have exactly {HORIZON_WEEKS} weeks, got {len(horizon_weeks)}"
+        )
 
     demands: list[int] = []
     for week_start_date in horizon_weeks:

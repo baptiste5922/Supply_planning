@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import argparse
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from supply_planning.generator.run import generate_all, write_raw_csvs
@@ -66,7 +66,7 @@ def main() -> None:
         dataset,
         output_dir,
         load_id=load_id,
-        extracted_at=datetime.now(tz=timezone.utc),
+        extracted_at=datetime.now(tz=UTC),
     )
 
     print(f"Wrote {args.preset} dataset (seed={seed}, {start_date} -> {end_date}) to {output_dir}")

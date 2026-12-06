@@ -5,7 +5,15 @@ import math
 import pandas as pd
 import pytest
 
-from supply_planning.forecasting.metrics import mae, mse, r_squared, residual_std, rmse, rss, summarize_errors
+from supply_planning.forecasting.metrics import (
+    mae,
+    mse,
+    r_squared,
+    residual_std,
+    rmse,
+    rss,
+    summarize_errors,
+)
 
 
 def test_mae_hand_calculated():

@@ -44,7 +44,8 @@ def validate_rows(raw_rows: list[dict[str, str]], report: QualityReport) -> list
                     IssueKind.REJECTED,
                     "duplicate_key",
                     key,
-                    f"product_id {raw_row.get('product_id')!r} appears more than once in this batch",
+                    f"product_id {raw_row.get('product_id')!r} appears more than once"
+                    " in this batch",
                 )
             )
             continue
@@ -52,8 +53,8 @@ def validate_rows(raw_rows: list[dict[str, str]], report: QualityReport) -> list
         product_id, id_error = parse_required_text(raw_row.get("product_id"), "product_id")
         product_name, name_error = parse_required_text(raw_row.get("product_name"), "product_name")
         family = (raw_row.get("family") or "").strip()
-        family_error = "family is missing" if not family else check_in_set(
-            family, ALLOWED_FAMILIES, "family"
+        family_error = (
+            "family is missing" if not family else check_in_set(family, ALLOWED_FAMILIES, "family")
         )
         size = parse_optional_text(raw_row.get("size"))
         unit_of_measure, uom_error = parse_required_text(
@@ -70,7 +71,9 @@ def validate_rows(raw_rows: list[dict[str, str]], report: QualityReport) -> list
 
         if errors:
             report.add(
-                QualityIssue(TABLE_NAME, IssueKind.REJECTED, "invalid_product", key, "; ".join(errors))
+                QualityIssue(
+                    TABLE_NAME, IssueKind.REJECTED, "invalid_product", key, "; ".join(errors)
+                )
             )
             continue
 

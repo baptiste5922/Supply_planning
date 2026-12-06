@@ -48,7 +48,7 @@ than hiding it behind a helper.
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import pandas as pd
 
@@ -61,11 +61,15 @@ def _select_champion_per_product(selection_pool: pd.DataFrame) -> pd.Series:
     folds by the caller - this function has no notion of folds at all,
     so it cannot itself leak one in)."""
     error_by_product_model = summarize_errors(selection_pool, ["product_id", "model"])
-    winning_rows = error_by_product_model.loc[error_by_product_model.groupby("product_id")["mae"].idxmin()]
+    winning_rows = error_by_product_model.loc[
+        error_by_product_model.groupby("product_id")["mae"].idxmin()
+    ]
     return winning_rows.set_index("product_id")["model"]
 
 
-def nested_champion_backtest(results: pd.DataFrame, candidate_models: Sequence[str]) -> pd.DataFrame:
+def nested_champion_backtest(
+    results: pd.DataFrame, candidate_models: Sequence[str]
+) -> pd.DataFrame:
     """Leave-one-fold-out champion selection over `results` (the long-format
     table `evaluate.run_backtest` produces), restricted to `candidate_models`.
 
@@ -88,7 +92,8 @@ def nested_champion_backtest(results: pd.DataFrame, candidate_models: Sequence[s
         for product_id, champion_model in champion_by_product.items():
             held_out_frames.append(
                 held_out_rows[
-                    (held_out_rows["product_id"] == product_id) & (held_out_rows["model"] == champion_model)
+                    (held_out_rows["product_id"] == product_id)
+                    & (held_out_rows["model"] == champion_model)
                 ]
             )
     return pd.concat(held_out_frames, ignore_index=True)

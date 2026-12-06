@@ -1567,3 +1567,146 @@ Append one entry after each meaningful working session. Keep entries concise and
   can be labelled "projected" and still contain zero prediction - "projected" described the
   balance-equation recurrence being carried forward in time, not the demand value fed into it.
 
+
+### 2026-12-06 — P2.9: publish the Phase 2 milestone and make the repository presentable
+
+- **Goal:** close P2.9, the last Phase 2 task, with an explicit second objective agreed at the
+  start of the session: make the repository legible and credible to an industrial recruiter
+  (production / supply-chain planning) *before* Phase 3 starts. Six gaps were identified against
+  that objective before any edit — the single largest being that **the public GitHub repository was
+  20 commits behind** (`origin/main` at `b6790c2`, end of P1.7): the whole of Phase 2 and the P1.6
+  Control Tower dashboard were invisible to anyone opening the link.
+- **Implemented, in order:**
+  - **Documentation figures consolidated** (committed from the previous session's uncommitted work,
+    +224/−62): `docs/BUSINESS_RULES.md` §4.5 (new) is now the single home for the four Phase 1 KPI
+    values, `docs/FORECAST_EXPERIMENT.md` §7.0–§7.4 for every forecast and scenario figure. Two
+    real documentation defects were found while doing it, not invented: `docs/ARCHITECTURE.md`
+    named a table `analytics.fct_demand_forecast` that **was never built** (Phase 2 persists
+    `fct_forecast_backtest` and `fct_replenishment_scenario` instead), and those two tables had no
+    field definitions at all despite the project rule that every table is documented — now
+    `docs/DATA_DICTIONARY.md` §9–§10, to the same standard as the Phase 1 tables.
+  - **`p2.8b-pack-safety-stock-exploration` merged into `main`** (`--no-ff`), unmerged across two
+    sessions: `planning/safety_stock.py`, `metrics.residual_std`, `models.mean_forecast`, two
+    notebooks, and `ASM-08` revised to a flat 95% (`z=1.65`) — the first thing in the project that
+    actually uses that assumption in a computation. `git merge-tree` was used first to see the
+    conflict surface before merging: only `docs/SESSION_LOG.md`, where both sides append a
+    2026-12-06 entry; resolved by keeping both, ad-hoc first, then the P1.6 entry that references
+    it. `p1.6-power-bi-report` deleted (already contained in `main`).
+  - **README restructured, 528 → ~215 lines**, with the per-task narratives moved *unchanged* into
+    `docs/CASE_STUDY.md`. Nothing deleted, only relocated. The four dated result tables that later
+    tasks superseded are now labelled as snapshots pointing at the current value — the progression
+    (30-week fixture → 208 weeks → censoring correction → per-SKU selection) is the content.
+  - **`docs/PROJECT_BRIEF.md` target role reframed** to production and supply-chain planning roles
+    with an analytics remit, instead of one named company's internship. The user explicitly
+    rejected adding a "how this transfers to aerospace/defence" section: the dataset is outdoor
+    products and claiming sector transfer would be a claim the work does not support.
+  - **`pyproject.toml`** (packaging with a `src` layout, the pytest config moved over from the now
+    deleted `pytest.ini`, ruff config, `dev` extra pinning ruff), **`ruff format` repo-wide** (37
+    files), and **every lint finding fixed rather than silenced**.
+  - **`.github/workflows/ci.yml`** (ruff check + ruff format --check + pytest, every push and PR),
+    **`docker-compose.yml`** (postgres:17 with `sql/` mounted as init scripts), **`LICENSE`** (MIT,
+    which the README's "License / provenance" section had been claiming without a file).
+- **Concepts learned:**
+  - Why `zip(..., strict=True)` is a correctness tool and not a style preference. In
+    `evaluate.run_backtest`, four sequences are zipped that are all exactly `horizon` long *by
+    contract*; without `strict`, a model returning a shorter array would have been evaluated
+    silently on fewer weeks than it was asked for, producing a better-looking metric from less
+    data. The linter flagged a latent defect, not a formatting nit.
+  - Why `residual_std` and `rmse` answer different questions: RMSE is the root mean *squared* error
+    around zero and so conflates a systematic bias with unpredictable spread, while a safety buffer
+    should cover only the part that cannot be corrected (`p2.8b`'s reasoning, now in `main`).
+  - Why a `.pth` file can be present, correct and still ignored: Python 3.14's `site` skips `.pth`
+    files the filesystem marks hidden, and on macOS the `__editable__…pth` that setuptools writes
+    carries that flag — so `pip install -e .` reports success and the package stays unimportable.
+    Diagnosed with `python -v` ("Skipping hidden .pth file") and `ls -lO`, fixed with
+    `chflags nohidden`, and documented in the README rather than worked around silently. The flag
+    came back on a later run, so the note matters.
+- **Checks run and actual results:** `ruff check .` → **All checks passed**;
+  `ruff format --check .` → **93 files already formatted**; `python -m pytest` → **184 passed**
+  (176 before the `p2.8b` merge, which brought 8 tests), with **0 `DeprecationWarning`** (was 2 —
+  `pd.Timedelta(days=N)` routes through NumPy's deprecated unit-less timedelta path, documented to
+  become an error; `pd.Timedelta(N, unit="D")` does not). `pip install -e .` then an import *and* a
+  script run with `PYTHONPATH` unset. The local database was queried directly to confirm the
+  fixture still holds what the documents claim: 1 680 projected-inventory rows, **87 360** backtest
+  rows, 600 scenario rows, 24 958 demand rows.
+- **Not done, stated rather than implied:**
+  - **No dashboard screenshots.** The `claude-in-chrome` extension was not connected this session
+    (same blocker class as the P2.5/P2.6/P1.6 sessions). The README deliberately references no
+    image file, so nothing is broken — but a reader still cannot see the dashboard without
+    installing PostgreSQL, which is exactly the gap screenshots were meant to close.
+  - **`docker-compose.yml` has never been executed.** The Docker daemon was not running on this
+    machine. Its central assumption was checked statically instead — `sql/` contains no
+    `CREATE ROLE` or `GRANT` (so the init scripts apply as-is under the compose role) and the
+    `001`…`007` prefixes give the correct order — but "verified by reading" is not "verified by
+    running", and the README presents it as a supported path.
+  - Port 5433 is already taken on this machine by the project's own development instance, so the
+    compose service would collide here; noted in the file itself with how to change it.
+- **Next task:** P3.1 — Odoo data and API basics. Before that, two P2.9 acceptance criteria are
+  still open by design: the spoken checkpoint (leakage, split strategy, metrics) and the reviewer
+  agent pass.
+
+#### Reviewer pass on P2.9, and what it found (same session)
+
+The P2.9 acceptance criterion "reviewer agent has no unresolved blockers" was run before merging,
+not after. It returned **two blockers, both in the README quickstart, both falsifiable by a reader
+in under a minute** — and both were verified independently before being accepted:
+
+1. **README step 5 destroyed the committed fixture, and its "byte-for-byte" claim was false.**
+   `scripts/generate_sample_data.py` is pinned to `SAMPLE_START_DATE = 2026-03-02` and
+   `SAMPLE_WEEK_COUNT = 30`, but the committed fixture spans **2022-10-03 → 2026-09-27 (208
+   weeks)**: it is that script *followed by* `scripts/generate_demand_history_extension.py`, which
+   the README never mentioned. Running the documented command therefore overwrote `calendar.csv`
+   and `demand_actual.csv` with the 30-week window — deleting the annual cycle that
+   `seasonal_naive`, `holt_winters_52` and every `docs/FORECAST_EXPERIMENT.md` §7 figure depend on,
+   in tracked files. Confirmed by reading both scripts and the CSV date range. The "byte-for-byte"
+   claim is additionally impossible by construction: `generator/run.py` writes
+   `extracted_at=datetime.now(tz=UTC)` and `load_id=uuid4()` into every row, and the committed
+   `demand_actual.csv` proves it — it carries **two** distinct `load_id`s, one per script. Fixed by
+   replacing the step with a "Regenerating the fixture" section that documents both scripts, the
+   consequence of running only the first, and exactly which columns are and are not deterministic.
+2. **"Expected: exactly 4 data-quality issues" was stale; the real number is 5.** Verified by
+   actually running `scripts/run_ingestion.py` rather than by reasoning: **Total issues: 5** — two
+   missing SKU-weeks (`APPAREL-001` at `2026-02-23` *and* `2026-09-21`), one negative available
+   stock, one rejected purchase-order line, one capacity overload. The "4" dated from a P1.4-era
+   run on the 30-week fixture, before P2.6 injected the second missing week. The README now lists
+   all five explicitly, so the check is self-describing.
+
+Also fixed from the same review:
+
+- `docs/FORECAST_EXPERIMENT.md` §7 claimed to be the single home for every forecast figure while
+  the `p2.8b` results merged earlier in this session lived only in this log and two notebooks — and
+  §7.4 called "a method built for low-count series for `PACK`, `holt_winters_52` elsewhere"
+  *untested* when `notebooks/PACK_exploration.ipynb` had built and measured exactly that. New §7.4
+  now carries the four `PACK` structure measurements, the `mean_forecast` result (pooled MAE
+  2.014→1.648, per-SKU R² −0.26…−0.82 → −0.001…−0.12) and the safety-stock comparison table; §7.1's
+  PACK row no longer says "not yet confirmed"; the old §7.4 bullet is rewritten to name what
+  genuinely remains untested (a count-specific model).
+- `docs/BUSINESS_RULES.md` §4.5 asserted that `README.md` links to it rather than restating its
+  four values, which the restructured README does not do. Reworded to "maintained home" with the
+  tie-break rule stated, instead of claiming a duplication that exists does not.
+- `docs/CASE_STUDY.md`'s P2.2 section stated in the present tense that the sample "only covers 30
+  weeks" and yields "exactly 5 folds" — superseded by P2.6, and unlabelled, against that file's own
+  rule that superseded figures carry a snapshot label. Labelled.
+- `docs/ARCHITECTURE.md` cited `data/sample/products.csv` and `data/sample/purchase_orders.csv`;
+  the files are `product.csv` and `purchase_order_line.csv`.
+- `CLAUDE.md` still named Salomon/Amer Sports in its disclaimer, the one place the repositioning
+  missed. Generalised to "any real company's internal systems".
+- `docker-compose.yml`: the healthcheck queried `fct_forecast_backtest`, which `sql/007` creates
+  **first**, so the container could report healthy on an incomplete schema — now queries
+  `fct_replenishment_scenario`, which it creates last. The port is also now published on
+  `127.0.0.1` only, since the password in the file is a placeholder.
+- `docs/DATA_DICTIONARY.md` §9 now records that `mean` is deliberately absent from the `model`
+  `CHECK` even though `models.mean_forecast` exists — adding persistence to the notebook that uses
+  it fails on the constraint, which is worth knowing in advance.
+- **A corrupt git ref**: `.git/refs/remotes/origin/main` was unreadable (a 41-byte file that timed
+  out on read), so every `git log --all` warned about a broken ref and the remote could not be
+  compared against. Deleted and refetched — fully reconstructible data. That also corrected a
+  number stated earlier in this entry: `main` is **20** commits ahead of `origin/main`, not 10;
+  the first count was read off a truncated `git log` listing.
+
+What the review verified clean, and is therefore worth trusting: an AST comparison of all 51
+changed Python files found that every difference from the repo-wide `ruff format` is an import
+rename/reorder, the `pd.Timedelta` unit change, or line wrapping — no behaviour change; all five
+`zip(..., strict=True)` sites were property-tested across 360 model × series-length × horizon
+combinations with zero length mismatches; and every published figure was re-derived independently
+from the fixture and the `analytics` schema, matching to the digit.

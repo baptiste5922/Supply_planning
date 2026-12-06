@@ -92,7 +92,9 @@ def reconstruct_censored_weeks(series: pd.Series, was_stocked_out: pd.Series) ->
     return corrected
 
 
-def find_censored_weeks_without_comparator(series: pd.Series, was_stocked_out: pd.Series) -> pd.Index:
+def find_censored_weeks_without_comparator(
+    series: pd.Series, was_stocked_out: pd.Series
+) -> pd.Index:
     """Censored weeks in `series` with no same-ISO-week, non-censored
     comparator to reconstruct from - the weeks `reconstruct_censored_weeks`
     leaves at their raw, possibly-understated value. Exists so every caller

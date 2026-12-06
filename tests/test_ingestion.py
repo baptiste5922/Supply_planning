@@ -10,7 +10,6 @@ legitimate value is never mistakenly flagged.
 from __future__ import annotations
 
 from supply_planning.ingestion.product import validate_rows as validate_products
-from supply_planning.quality import IssueKind, QualityReport
 from supply_planning.ingestion.validators import (
     check_in_set,
     parse_bool,
@@ -19,6 +18,7 @@ from supply_planning.ingestion.validators import (
     parse_optional_int,
     parse_required_text,
 )
+from supply_planning.quality import IssueKind, QualityReport
 
 # --- validators.py ----------------------------------------------------------
 
@@ -215,7 +215,9 @@ _KNOWN_PRODUCTS = {"APPAREL-001", "APPAREL-002"}
 _KNOWN_WEEKS = {_date(2026, 3, 2), _date(2026, 3, 9), _date(2026, 3, 16)}
 
 
-def _demand_row(product_id: str, week: str, units_sold: str = "10", was_stocked_out: str = "False") -> dict:
+def _demand_row(
+    product_id: str, week: str, units_sold: str = "10", was_stocked_out: str = "False"
+) -> dict:
     return {
         "product_id": product_id,
         "week_start_date": week,
@@ -227,7 +229,9 @@ def _demand_row(product_id: str, week: str, units_sold: str = "10", was_stocked_
 def test_valid_demand_rows_are_loaded_without_issues() -> None:
     rows = [_demand_row("APPAREL-001", w) for w in ("2026-03-02", "2026-03-09", "2026-03-16")]
     report = QualityReport()
-    clean_rows = validate_demand(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_demand(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert len(clean_rows) == 3
     assert report.issues == []
 
@@ -235,7 +239,9 @@ def test_valid_demand_rows_are_loaded_without_issues() -> None:
 def test_unknown_product_id_is_rejected() -> None:
     rows = [_demand_row("GHOST-999", "2026-03-02")]
     report = QualityReport()
-    clean_rows = validate_demand(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_demand(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert clean_rows == []
     assert report.count_by_kind("demand_actual", IssueKind.REJECTED) == 1
 
@@ -243,7 +249,9 @@ def test_unknown_product_id_is_rejected() -> None:
 def test_unknown_week_is_rejected() -> None:
     rows = [_demand_row("APPAREL-001", "2099-01-05")]
     report = QualityReport()
-    clean_rows = validate_demand(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_demand(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert clean_rows == []
     assert report.count_by_kind("demand_actual", IssueKind.REJECTED) == 1
 
@@ -251,16 +259,23 @@ def test_unknown_week_is_rejected() -> None:
 def test_negative_units_sold_is_rejected() -> None:
     rows = [_demand_row("APPAREL-001", "2026-03-02", units_sold="-5")]
     report = QualityReport()
-    clean_rows = validate_demand(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_demand(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert clean_rows == []
 
 
 def test_a_true_zero_demand_week_is_loaded_and_never_flagged() -> None:
     """The P1.3 edge case: a genuine 3-week run of zero demand must load cleanly
     and must NOT appear in the quality report under any reason code."""
-    rows = [_demand_row("APPAREL-002", w, units_sold="0") for w in ("2026-03-02", "2026-03-09", "2026-03-16")]
+    rows = [
+        _demand_row("APPAREL-002", w, units_sold="0")
+        for w in ("2026-03-02", "2026-03-09", "2026-03-16")
+    ]
     report = QualityReport()
-    clean_rows = validate_demand(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_demand(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert len(clean_rows) == 3
     assert all(row["units_sold"] == 0 for row in clean_rows)
     assert report.issues == []
@@ -277,7 +292,9 @@ def test_missing_sku_week_is_detected_as_an_absence_not_a_rejection() -> None:
         _demand_row("APPAREL-002", "2026-03-16"),
     ]
     report = QualityReport()
-    clean_rows = validate_demand(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_demand(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert len(clean_rows) == 5  # every valid row IS loaded - nothing was rejected
     missing_issues = [i for i in report.issues if i.reason_code == "missing_sku_week"]
     assert len(missing_issues) == 1
@@ -287,7 +304,9 @@ def test_missing_sku_week_is_detected_as_an_absence_not_a_rejection() -> None:
 def test_duplicate_demand_key_is_rejected() -> None:
     rows = [_demand_row("APPAREL-001", "2026-03-02"), _demand_row("APPAREL-001", "2026-03-02")]
     report = QualityReport()
-    clean_rows = validate_demand(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_demand(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert clean_rows == []
     assert report.count_by_kind("demand_actual", IssueKind.REJECTED) == 2
 
@@ -297,7 +316,9 @@ def test_duplicate_demand_key_is_rejected() -> None:
 from supply_planning.ingestion.inventory_snapshot import validate_rows as validate_inventory
 
 
-def _inventory_row(product_id: str, snapshot_date: str, on_hand: str = "50", allocated: str = "10") -> dict:
+def _inventory_row(
+    product_id: str, snapshot_date: str, on_hand: str = "50", allocated: str = "10"
+) -> dict:
     return {
         "product_id": product_id,
         "site_id": "WH-01",
@@ -310,7 +331,9 @@ def _inventory_row(product_id: str, snapshot_date: str, on_hand: str = "50", all
 def test_valid_inventory_row_is_loaded_without_issues() -> None:
     rows = [_inventory_row("APPAREL-001", "2026-03-02")]
     report = QualityReport()
-    clean_rows = validate_inventory(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_inventory(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert len(clean_rows) == 1
     assert report.issues == []
 
@@ -318,9 +341,15 @@ def test_valid_inventory_row_is_loaded_without_issues() -> None:
 def test_negative_available_stock_is_flagged_but_still_loaded() -> None:
     """The P1.3 edge case: allocated_qty > on_hand_qty must load (it's a real,
     valid fact), and must also appear in the quality report as a warning."""
-    rows = [_inventory_row("APPAREL-003".replace("003", "001"), "2026-03-02", on_hand="10", allocated="15")]
+    rows = [
+        _inventory_row(
+            "APPAREL-003".replace("003", "001"), "2026-03-02", on_hand="10", allocated="15"
+        )
+    ]
     report = QualityReport()
-    clean_rows = validate_inventory(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_inventory(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert len(clean_rows) == 1  # loaded, not rejected
     flagged = [i for i in report.issues if i.reason_code == "negative_available_stock"]
     assert len(flagged) == 1
@@ -330,7 +359,9 @@ def test_negative_available_stock_is_flagged_but_still_loaded() -> None:
 def test_inventory_row_with_unknown_product_is_rejected() -> None:
     rows = [_inventory_row("GHOST-999", "2026-03-02")]
     report = QualityReport()
-    clean_rows = validate_inventory(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_inventory(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert clean_rows == []
     assert report.count_by_kind("inventory_snapshot", IssueKind.REJECTED) == 1
 
@@ -338,7 +369,9 @@ def test_inventory_row_with_unknown_product_is_rejected() -> None:
 def test_inventory_row_with_negative_on_hand_qty_is_rejected() -> None:
     rows = [_inventory_row("APPAREL-001", "2026-03-02", on_hand="-5")]
     report = QualityReport()
-    clean_rows = validate_inventory(rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS)
+    clean_rows = validate_inventory(
+        rows, report, known_product_ids=_KNOWN_PRODUCTS, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert clean_rows == []
 
 
@@ -375,7 +408,10 @@ def _po_row(
 def test_valid_purchase_order_line_is_loaded() -> None:
     report = QualityReport()
     rows = validate_purchase_orders(
-        [_po_row("PO-00001")], report, known_product_ids=_KNOWN_PRODUCTS, known_supplier_ids=_KNOWN_SUPPLIERS
+        [_po_row("PO-00001")],
+        report,
+        known_product_ids=_KNOWN_PRODUCTS,
+        known_supplier_ids=_KNOWN_SUPPLIERS,
     )
     assert len(rows) == 1
     assert report.issues == []
@@ -467,7 +503,9 @@ def test_duplicate_order_product_key_is_rejected() -> None:
 from supply_planning.ingestion.capacity import validate_rows as validate_capacity
 
 
-def _capacity_row(family: str = "FOOT", week: str = "2026-03-02", available: str = "3150", planned: str = "2500") -> dict:
+def _capacity_row(
+    family: str = "FOOT", week: str = "2026-03-02", available: str = "3150", planned: str = "2500"
+) -> dict:
     return {
         "site_id": "WH-01",
         "family": family,
@@ -497,11 +535,15 @@ def test_capacity_overload_is_flagged_but_still_loaded() -> None:
 
 def test_capacity_row_with_invalid_family_is_rejected() -> None:
     report = QualityReport()
-    rows = validate_capacity([_capacity_row(family="SHOES")], report, known_calendar_dates=_KNOWN_WEEKS)
+    rows = validate_capacity(
+        [_capacity_row(family="SHOES")], report, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert rows == []
 
 
 def test_capacity_row_with_unknown_week_is_rejected() -> None:
     report = QualityReport()
-    rows = validate_capacity([_capacity_row(week="2099-01-05")], report, known_calendar_dates=_KNOWN_WEEKS)
+    rows = validate_capacity(
+        [_capacity_row(week="2099-01-05")], report, known_calendar_dates=_KNOWN_WEEKS
+    )
     assert rows == []

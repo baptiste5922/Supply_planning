@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "supply-planning"
+version = "0.1.0"
+description = "Supply planning analytics portfolio: ingestion, planning KPIs and demand forecasting over a synthetic dataset"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+
+# Runtime dependencies are deliberately NOT duplicated here. `requirements.txt`
+# holds them, exactly pinned, with a comment per dependency explaining which
+# roadmap task needed it — that file is the documented install path in the
+# README and in CI. This block exists so that `pip install -e .` makes
+# `supply_planning` importable without `PYTHONPATH=src` on every command.
+
+# The one exception: the lint/format tool, which is a development dependency
+# rather than something the pipeline imports. Pinned so that CI and a local
+# run can never disagree about what "formatted" means.
+[project.optional-dependencies]
+dev = ["ruff==0.17.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+# `pythonpath = src` keeps the suite runnable on a fresh clone, before (or
+# without) `pip install -e .` — the tests need no database and no install.
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["notebooks"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, I import order, B bugbear, UP pyupgrade,
+# SIM simplification. Deliberately not the full rule set: every rule enabled
+# here has to be worth fixing in a project whose primary audience is a reader,
+# not a style checker.
+select = ["E", "W", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+# Streamlit pages are scripts, not modules: top-level statements after imports
+# are the framework's execution model, not a style slip.
+"dashboard/**" = ["E402"]
+# tests/test_ingestion.py is organised as one section per ingestion module, each
+# section carrying its own imports and fixtures next to the tests that use them.
+# Hoisting ~10 imports to the top would make the file harder to read, not safer.
+"tests/test_ingestion.py" = ["E402"]

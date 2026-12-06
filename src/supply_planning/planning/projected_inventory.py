@@ -53,7 +53,9 @@ def compute_projected_inventory(
     """Run the recurrence for one SKU over `horizon_weeks` (must have exactly
     13 entries, t=1..13 in order)."""
     if len(horizon_weeks) != HORIZON_WEEKS:
-        raise ValueError(f"horizon_weeks must have exactly {HORIZON_WEEKS} weeks, got {len(horizon_weeks)}")
+        raise ValueError(
+            f"horizon_weeks must have exactly {HORIZON_WEEKS} weeks, got {len(horizon_weeks)}"
+        )
 
     rows = [
         ProjectedInventoryWeek(

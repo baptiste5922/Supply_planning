@@ -13,11 +13,12 @@ written.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import Engine
 
+from ..quality import QualityReport
 from . import calendar as calendar_module
 from . import capacity as capacity_module
 from . import demand_actual as demand_actual_module
@@ -27,7 +28,6 @@ from . import purchase_order_line as purchase_order_line_module
 from . import supplier as supplier_module
 from .analytics_loader import copy_clean_to_analytics
 from .db_writer import upsert_rows
-from ..quality import QualityReport
 from .raw_loader import load_raw_table, read_business_rows
 
 SOURCE_SYSTEM = "csv_sample"
@@ -45,7 +45,7 @@ PRIMARY_KEYS: dict[str, tuple[str, ...]] = {
 
 def run_ingestion(engine: Engine, input_dir: Path, *, load_id: str | None = None) -> QualityReport:
     load_id = load_id or f"ingestion-{uuid.uuid4()}"
-    extracted_at = datetime.now(tz=timezone.utc)
+    extracted_at = datetime.now(tz=UTC)
     report = QualityReport()
 
     def extract(table_name: str) -> list[dict[str, str]]:

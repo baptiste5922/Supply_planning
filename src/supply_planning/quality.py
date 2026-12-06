@@ -22,10 +22,10 @@ index - the report answers "which fact is wrong", not "which line of the file".
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 
-class IssueKind(str, Enum):
+class IssueKind(StrEnum):
     REJECTED = "rejected"
     FLAGGED = "flagged"
     MISSING = "missing"

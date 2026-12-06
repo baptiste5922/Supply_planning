@@ -48,7 +48,12 @@ def main() -> None:
     logger.info("Quality issues: %d", len(result.report.issues))
     for issue in result.report.issues:
         logger.info(
-            "  [%s/%s] %s %s: %s", issue.table, issue.kind.value, issue.reason_code, issue.key, issue.detail
+            "  [%s/%s] %s %s: %s",
+            issue.table,
+            issue.kind.value,
+            issue.reason_code,
+            issue.key,
+            issue.detail,
         )
 
     logger.info("Replenishment suggestions: %d", len(result.proposed_orders))

@@ -33,5 +33,9 @@ def copy_clean_to_analytics(
 
     analytics_table_name = ANALYTICS_TABLE_NAMES[clean_table_name]
     return upsert_rows(
-        engine, schema="analytics", table_name=analytics_table_name, rows=rows, primary_key=primary_key
+        engine,
+        schema="analytics",
+        table_name=analytics_table_name,
+        rows=rows,
+        primary_key=primary_key,
     )

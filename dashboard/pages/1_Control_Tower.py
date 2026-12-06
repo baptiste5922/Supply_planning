@@ -53,20 +53,27 @@ def get_engine():
 @st.cache_data
 def get_products() -> pd.DataFrame:
     with get_engine().connect() as conn:
-        return pd.read_sql(text("SELECT product_id, product_name, family FROM analytics.dim_product"), conn)
+        return pd.read_sql(
+            text("SELECT product_id, product_name, family FROM analytics.dim_product"), conn
+        )
 
 
 @st.cache_data
 def get_suppliers() -> pd.DataFrame:
     with get_engine().connect() as conn:
-        return pd.read_sql(text("SELECT supplier_id, supplier_name FROM analytics.dim_supplier"), conn)
+        return pd.read_sql(
+            text("SELECT supplier_id, supplier_name FROM analytics.dim_supplier"), conn
+        )
 
 
 @st.cache_data
 def get_planning_origins() -> list[date]:
     with get_engine().connect() as conn:
         rows = conn.execute(
-            text("SELECT DISTINCT planning_origin_date FROM analytics.fct_projected_inventory ORDER BY 1")
+            text(
+                "SELECT DISTINCT planning_origin_date"
+                " FROM analytics.fct_projected_inventory ORDER BY 1"
+            )
         )
         return [row[0] for row in rows]
 
@@ -229,9 +236,7 @@ with tab_shortage:
     )
 
     st.subheader("Needs attention — shortage despite a confirmed receipt")
-    st.dataframe(
-        needs_attention.drop(columns="has_confirmed_receipt"), use_container_width=True
-    )
+    st.dataframe(needs_attention.drop(columns="has_confirmed_receipt"), use_container_width=True)
 
     with st.expander(
         f"Structural — no confirmed receipt in the horizon ({len(structural)} SKUs, expected)"
@@ -270,7 +275,9 @@ with tab_capacity:
 
     st.metric(
         "Capacity utilisation (%)",
-        f"{capacity_utilisation_pct(filtered_capacity):.1f}%" if not filtered_capacity.empty else "n/a",
+        f"{capacity_utilisation_pct(filtered_capacity):.1f}%"
+        if not filtered_capacity.empty
+        else "n/a",
     )
     st.caption(
         "planned load ÷ available capacity, not capped at 100% so overload is visible rather "
@@ -300,7 +307,9 @@ with tab_capacity:
         st.caption("Dashed red line marks 100% — above it, the plan is infeasible as scheduled.")
 
     st.subheader("Row-level detail")
-    st.dataframe(filtered_capacity.sort_values(["family", "week_start_date"]), use_container_width=True)
+    st.dataframe(
+        filtered_capacity.sort_values(["family", "week_start_date"]), use_container_width=True
+    )
 
 with tab_otif:
     products = get_products()

@@ -75,7 +75,9 @@
 6. **Is stock coverage per family aligned** with the defined service target?
 
 > These six questions are the functional specification of the Phase 1 dashboard. Every visual in
-> the Power BI report must answer at least one of them.
+> the Control Tower must answer at least one of them; anything that answers none of them is scope
+> creep. Decisions 1, 2, 4, 5 and 6 are implemented (§4.5); **decision 3 is not** — the data model
+> carries no unit cost or currency, so excess stock can be reported in pieces but never in money.
 
 ---
 
@@ -86,7 +88,7 @@
 | **Demand grain** | `SKU × week` | A daily grain is dominated by the day-of-week retail effect rather than by real demand; it produces many zeros and a precision the purchasing decision cannot consume. |
 | **Main entity** | SKU (size-level for `FOOT`) | This is the level at which we order and hold stock. |
 | **Planning horizon** | 13 rolling weeks | Covers the longest supplier lead time `[ASM-04]` plus a decision margin. |
-| **History** | 2024-W01 → current week | ~3 years, enough annual cycles to estimate seasonality in Phase 2. The P1.3 fixture originally only covered 30 weeks (flagged here as a gap in P2.2); **P2.6 extended it to 208 weeks (~4 years, 2022-10-03 → 2026-09-21)**, prepending history without regenerating the original weeks. See `docs/FORECAST_EXPERIMENT.md` §3. |
+| **History** | 2022-10-03 → 2026-09-21, **208 weeks** (~4 years) | Enough annual cycles to estimate and validate seasonality in Phase 2. The P1.3 fixture originally covered only 30 weeks (flagged as a gap in P2.2); **P2.6 extended it to 208**, prepending history without regenerating the original weeks. See `docs/FORECAST_EXPERIMENT.md` §3 and `ASM-10`. |
 | **Planning origin** | Monday of the current week | The plan is recomputed on Monday morning from Sunday-evening stock. |
 | **Refresh frequency** | Weekly | Aligned with the Supply Planner's decision cycle. |
 | **Week definition** | ISO 8601 week, starting **Monday**, identified by its `week_start_date` | Unambiguous standard, avoids US/EU convention clashes. |
@@ -199,6 +201,29 @@ PI_{s,t} = PI_{s,t-1} + R_{s,t} - D_{s,t}      for t = 1..13
 - **Limitations:** measures success/failure only, not the magnitude of the delay. A one-day delay
   and a six-week delay carry the same weight.
 
+### 4.5 What these KPIs evaluate to on the committed fixture
+
+**This table is the maintained home for the Phase 1 validation figures**: if a number here and a
+number elsewhere disagree, this one is right and the other is stale. `README.md` quotes the four
+headline values because a showcase that makes a reader open a second file to learn the result is a
+worse showcase; `docs/ROADMAP.md` links here instead of restating them, and
+`docs/POWER_BI_REPORT.md` §3.4 is explicitly a dated snapshot of one earlier validation run. Re-derived from the `analytics`
+schema on 2026-12-06 (P2.9); planning origin `2026-05-04`, 120 SKUs.
+
+| KPI | Value | Reading |
+|---|---|---|
+| Weeks of cover, mean over 120 SKUs (§4.1) | **1.98 weeks** | Below every family's safety-stock target (`ASM-03`: 2–3 weeks). Capped at 13, never infinite. |
+| SKUs with a projected shortage in the 13-week horizon (§4.2) | **117 of 120** | Expected on this fixture, not a calculation defect — see §5. The Control Tower splits the 96 with no confirmed receipt anywhere in the horizon (structural) from the 21 that have one and still run short (actionable). |
+| Capacity utilisation, `FOOT` / week of 2026-06-15 (§4.3) | **122.3 %** | A real, disclosed overload (planned load 3 852 pieces). Deliberately **not** capped at 100 % so overload stays visible. |
+| Supplier OTIF, all suppliers (§4.4) | **71 / 215 = 33.0 %** | Consistent with the generator's documented delivery-outcome mix (`data/sample/README.md`); the 0-day tolerance (`ASM-06`) is deliberately strict. |
+
+**Why 117 of 120 is expected here.** This fixture generates demand and inventory *independently*,
+not as one consistent supply/demand simulation — a scope cut documented in
+`data/sample/README.md`. With nothing added back to stock for most SKUs, a shortage inside 13
+weeks is the arithmetic result, not a planning signal. That is why §4.2's exception list is
+useless without the structural/actionable split above: the split is what makes the KPI
+decision-grade on this data.
+
 ---
 
 ## 5. Assumptions and synthetic data
@@ -217,7 +242,7 @@ hard-coded into business logic.
 | `ASM-07` | Minimum order quantity (MOQ) | `FOOT` 60 pcs / `APPAREL` 40 / `PACK` 25 / `NUTRI` 100 | Reflects usual production and packaging constraints |
 | `ASM-08` | Service level target | **Revised**: 95% (`z=1.65`) flat across all four families, confirmed with the user — supersedes the original 95%/98% split, which never specified a `PACK` value at all and, per `docs/SESSION_LOG.md`, was registered but never wired into any computation. Now wired in `planning/safety_stock.py` (`notebooks/safety_stock_recommendation.ipynb`) as `SS = z × residual_std × √lead_time_weeks` — a decision-support comparison against `ASM-03`, not yet applied to `planning/run.py` or `forecasting/scenarios.py` (confirmed out of scope with the user). | A single flat target keeps the first wiring of this assumption simple and auditable; differentiating by family again is a later, separate decision if the comparison's results motivate it. |
 | `ASM-09` | Seasonality | `FOOT`/`APPAREL` peak March–June and September–October; `NUTRI` follows the race season | Real European trail-race calendar |
-| `ASM-10` | Data period covered | 2024-W01 → current week (2026-10-19) | ~3 annual cycles, the minimum to estimate seasonality |
+| `ASM-10` | Data period covered | 2022-10-03 → 2026-09-21, 208 weeks (amended by P2.6; originally 30 weeks) | ~4 annual cycles, enough for a true annual seasonal period (`seasonal_periods=52`) to have at least two full cycles behind every validation fold's training window |
 | `ASM-11` | Capacity split by family | `FOOT` 35% / `APPAREL` 25% / `NUTRI` 25% / `PACK` 15% of the 9,000 pcs/week total (`ASM-05`) | `FOOT` and `APPAREL` carry the most SKUs and revenue; `NUTRI` has high unit turnover despite a low unit price, so it earns a larger share than its revenue alone would suggest; `PACK` has the slowest velocity and the smallest share. Configurable, must sum to 100%. |
 | `ASM-12` | Censored-demand reconstruction (P2.7) | A censored training week (`was_stocked_out=True`) is replaced by the median of the other, non-censored years at the **same ISO week**, computed only within the model's own training window; the raw recorded value is kept if no such comparator exists (confirmed empirically at ~1% of censored training-week occurrences) | Annual seasonality (made testable by P2.6) is the best available estimate of "what this product usually sells this time of year"; restricting the comparator to the training window keeps the correction leakage-free. Applied only to a model's training input — never to the oracle scenario (P2.4) or the actual value a forecast is graded against (P2.3), since there is no way to know true demand, only to avoid feeding a known-biased number into the fit. |
 

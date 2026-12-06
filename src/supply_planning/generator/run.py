@@ -16,11 +16,11 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass, fields
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from ..assumptions import Assumptions, DEFAULT_ASSUMPTIONS
+from ..assumptions import DEFAULT_ASSUMPTIONS, Assumptions
 from .calendar import generate_calendar
 from .capacity import CapacityEdgeCases, generate_capacity
 from .demand import DemandEdgeCases, generate_demand
@@ -125,7 +125,7 @@ def write_raw_csvs(
     extracted_at: datetime | None = None,
 ) -> None:
     """Write one CSV per table, raw-shaped, under `output_dir`."""
-    extracted_at = extracted_at or datetime.now(tz=timezone.utc)
+    extracted_at = extracted_at or datetime.now(tz=UTC)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     tables: dict[str, list[Any]] = {

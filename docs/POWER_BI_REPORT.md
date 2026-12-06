@@ -391,6 +391,10 @@ want "this supplier's OTIF, for this product family only."
 
 ### 3.4 What was verified today (2026-11-17), and what is still open
 
+> This subsection is a **dated historical record** of one validation run, kept as written. The
+> current, maintained values for these four KPIs live in `docs/BUSINESS_RULES.md` §4.5 — read
+> that, not this table, if you want today's numbers.
+
 The four validation queries from §2 were run against the local dev database
 (`supply_planning_lab`, port 5433) exactly as written, no edits:
 

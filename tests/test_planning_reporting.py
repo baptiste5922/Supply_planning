@@ -25,22 +25,47 @@ def test_shortage_overview_ignores_origin_row_and_picks_first_week() -> None:
     projected_inventory = pd.DataFrame(
         [
             # weeks_ahead = 0 (origin) must never count, even with a "shortage" value.
-            {"product_id": "P1", "family": "FOOT", "weeks_ahead": 0,
-             "week_start_date": date(2026, 5, 4), "projected_shortage_units": 999,
-             "confirmed_receipt_units": 0},
-            {"product_id": "P1", "family": "FOOT", "weeks_ahead": 1,
-             "week_start_date": date(2026, 5, 11), "projected_shortage_units": 0,
-             "confirmed_receipt_units": 0},
-            {"product_id": "P1", "family": "FOOT", "weeks_ahead": 2,
-             "week_start_date": date(2026, 5, 18), "projected_shortage_units": 10,
-             "confirmed_receipt_units": 0},
-            {"product_id": "P1", "family": "FOOT", "weeks_ahead": 3,
-             "week_start_date": date(2026, 5, 25), "projected_shortage_units": 5,
-             "confirmed_receipt_units": 0},
+            {
+                "product_id": "P1",
+                "family": "FOOT",
+                "weeks_ahead": 0,
+                "week_start_date": date(2026, 5, 4),
+                "projected_shortage_units": 999,
+                "confirmed_receipt_units": 0,
+            },
+            {
+                "product_id": "P1",
+                "family": "FOOT",
+                "weeks_ahead": 1,
+                "week_start_date": date(2026, 5, 11),
+                "projected_shortage_units": 0,
+                "confirmed_receipt_units": 0,
+            },
+            {
+                "product_id": "P1",
+                "family": "FOOT",
+                "weeks_ahead": 2,
+                "week_start_date": date(2026, 5, 18),
+                "projected_shortage_units": 10,
+                "confirmed_receipt_units": 0,
+            },
+            {
+                "product_id": "P1",
+                "family": "FOOT",
+                "weeks_ahead": 3,
+                "week_start_date": date(2026, 5, 25),
+                "projected_shortage_units": 5,
+                "confirmed_receipt_units": 0,
+            },
             # P2 never has a shortage - must not appear in the result.
-            {"product_id": "P2", "family": "PACK", "weeks_ahead": 1,
-             "week_start_date": date(2026, 5, 11), "projected_shortage_units": 0,
-             "confirmed_receipt_units": 0},
+            {
+                "product_id": "P2",
+                "family": "PACK",
+                "weeks_ahead": 1,
+                "week_start_date": date(2026, 5, 11),
+                "projected_shortage_units": 0,
+                "confirmed_receipt_units": 0,
+            },
         ]
     )
 
@@ -59,17 +84,32 @@ def test_shortage_overview_flags_a_confirmed_receipt_anywhere_in_the_horizon() -
         [
             # P1: a receipt lands in week 1, a non-shortage week - still counts,
             # a supplier IS coming even though this particular week isn't late.
-            {"product_id": "P1", "family": "FOOT", "weeks_ahead": 1,
-             "week_start_date": date(2026, 5, 11), "projected_shortage_units": 0,
-             "confirmed_receipt_units": 50},
-            {"product_id": "P1", "family": "FOOT", "weeks_ahead": 2,
-             "week_start_date": date(2026, 5, 18), "projected_shortage_units": 8,
-             "confirmed_receipt_units": 0},
+            {
+                "product_id": "P1",
+                "family": "FOOT",
+                "weeks_ahead": 1,
+                "week_start_date": date(2026, 5, 11),
+                "projected_shortage_units": 0,
+                "confirmed_receipt_units": 50,
+            },
+            {
+                "product_id": "P1",
+                "family": "FOOT",
+                "weeks_ahead": 2,
+                "week_start_date": date(2026, 5, 18),
+                "projected_shortage_units": 8,
+                "confirmed_receipt_units": 0,
+            },
             # P2: no receipt anywhere in the horizon - the near-certain,
             # structural shortage case this split exists to separate out.
-            {"product_id": "P2", "family": "PACK", "weeks_ahead": 1,
-             "week_start_date": date(2026, 5, 11), "projected_shortage_units": 3,
-             "confirmed_receipt_units": 0},
+            {
+                "product_id": "P2",
+                "family": "PACK",
+                "weeks_ahead": 1,
+                "week_start_date": date(2026, 5, 11),
+                "projected_shortage_units": 3,
+                "confirmed_receipt_units": 0,
+            },
         ]
     )
 
@@ -82,15 +122,30 @@ def test_shortage_overview_flags_a_confirmed_receipt_anywhere_in_the_horizon() -
 def test_weeks_of_cover_by_family_averages_capped_values_and_counts_them_separately() -> None:
     projected_inventory = pd.DataFrame(
         [
-            {"product_id": "P1", "family": "FOOT", "weeks_ahead": 0,
-             "weeks_of_cover": 2, "no_forward_demand": False},
+            {
+                "product_id": "P1",
+                "family": "FOOT",
+                "weeks_ahead": 0,
+                "weeks_of_cover": 2,
+                "no_forward_demand": False,
+            },
             # Capped-at-13, no-forward-demand SKU: pulls the average up, exactly the
             # effect docs/POWER_BI_REPORT.md §2.1 flags as needing its own count.
-            {"product_id": "P2", "family": "FOOT", "weeks_ahead": 0,
-             "weeks_of_cover": 13, "no_forward_demand": True},
+            {
+                "product_id": "P2",
+                "family": "FOOT",
+                "weeks_ahead": 0,
+                "weeks_of_cover": 13,
+                "no_forward_demand": True,
+            },
             # weeks_ahead != 0 rows for the same products must be ignored.
-            {"product_id": "P1", "family": "FOOT", "weeks_ahead": 1,
-             "weeks_of_cover": None, "no_forward_demand": None},
+            {
+                "product_id": "P1",
+                "family": "FOOT",
+                "weeks_ahead": 1,
+                "weeks_of_cover": None,
+                "no_forward_demand": None,
+            },
         ]
     )
 
@@ -122,20 +177,40 @@ def test_otif_by_supplier_matches_view_rules() -> None:
     lines = pd.DataFrame(
         [
             # On time, in full -> OTIF.
-            {"supplier_id": "S1", "status": "received",
-             "promised_receipt_date": date(2026, 5, 1), "actual_receipt_date": date(2026, 5, 1)},
+            {
+                "supplier_id": "S1",
+                "status": "received",
+                "promised_receipt_date": date(2026, 5, 1),
+                "actual_receipt_date": date(2026, 5, 1),
+            },
             # Late by one day -> 0-day tolerance (ASM-06) means this fails.
-            {"supplier_id": "S1", "status": "received",
-             "promised_receipt_date": date(2026, 5, 1), "actual_receipt_date": date(2026, 5, 2)},
+            {
+                "supplier_id": "S1",
+                "status": "received",
+                "promised_receipt_date": date(2026, 5, 1),
+                "actual_receipt_date": date(2026, 5, 2),
+            },
             # Cancelled by Alpiflow -> excluded from the denominator entirely.
-            {"supplier_id": "S1", "status": "cancelled_by_alpiflow",
-             "promised_receipt_date": date(2026, 5, 1), "actual_receipt_date": None},
+            {
+                "supplier_id": "S1",
+                "status": "cancelled_by_alpiflow",
+                "promised_receipt_date": date(2026, 5, 1),
+                "actual_receipt_date": None,
+            },
             # Not yet due (promised after as_of) -> excluded, cannot be judged yet.
-            {"supplier_id": "S1", "status": "confirmed",
-             "promised_receipt_date": date(2026, 6, 15), "actual_receipt_date": None},
+            {
+                "supplier_id": "S1",
+                "status": "confirmed",
+                "promised_receipt_date": date(2026, 6, 15),
+                "actual_receipt_date": None,
+            },
             # Partially received counts as a failure, not as OTIF.
-            {"supplier_id": "S2", "status": "partially_received",
-             "promised_receipt_date": date(2026, 5, 1), "actual_receipt_date": date(2026, 5, 1)},
+            {
+                "supplier_id": "S2",
+                "status": "partially_received",
+                "promised_receipt_date": date(2026, 5, 1),
+                "actual_receipt_date": date(2026, 5, 1),
+            },
         ]
     )
     suppliers = pd.DataFrame(

@@ -75,4 +75,7 @@ def test_each_product_uses_its_own_family_s_lead_time_and_current_value():
     assert result.loc["SKU-FOOT", "current_safety_stock_weeks"] == 3
     assert result.loc["SKU-PACK", "current_safety_stock_weeks"] == 2
     # Same residual_std and demand, different lead time -> different recommendation.
-    assert result.loc["SKU-FOOT", "recommended_safety_stock_units"] > result.loc["SKU-PACK", "recommended_safety_stock_units"]
+    assert (
+        result.loc["SKU-FOOT", "recommended_safety_stock_units"]
+        > result.loc["SKU-PACK", "recommended_safety_stock_units"]
+    )

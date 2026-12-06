@@ -120,7 +120,8 @@ def croston_forecast(train: pd.Series, horizon: int, *, alpha: float = 0.1) -> n
 
     demand_size = sizes[0]
     demand_interval = float(intervals[0])
-    for size, interval in zip(sizes[1:], intervals[1:]):
+    # Both arrays are len(nonzero_weeks) by construction above.
+    for size, interval in zip(sizes[1:], intervals[1:], strict=True):
         demand_size += alpha * (size - demand_size)
         demand_interval += alpha * (interval - demand_interval)
 
@@ -138,9 +139,11 @@ def holt_forecast(train: pd.Series, horizon: int) -> np.ndarray:
     which matters when a short series has one noisy early week.
     """
     return _fit_and_forecast(
-        lambda: Holt(train.to_numpy(), initialization_method="estimated")
-        .fit(optimized=True)
-        .forecast(horizon),
+        lambda: (
+            Holt(train.to_numpy(), initialization_method="estimated")
+            .fit(optimized=True)
+            .forecast(horizon)
+        ),
         horizon,
     )
 
@@ -162,15 +165,17 @@ def holt_winters_forecast(
     testable.
     """
     return _fit_and_forecast(
-        lambda: ExponentialSmoothing(
-            train.to_numpy(),
-            trend="add",
-            seasonal="add",
-            seasonal_periods=seasonal_periods,
-            initialization_method="estimated",
-        )
-        .fit(optimized=True)
-        .forecast(horizon),
+        lambda: (
+            ExponentialSmoothing(
+                train.to_numpy(),
+                trend="add",
+                seasonal="add",
+                seasonal_periods=seasonal_periods,
+                initialization_method="estimated",
+            )
+            .fit(optimized=True)
+            .forecast(horizon)
+        ),
         horizon,
     )
 
