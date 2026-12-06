@@ -2,7 +2,15 @@
 
 ## Target role
 
-Prepare for roles at the intersection of supply planning, data analysis, BI and digital transformation, such as the Supply Planning Digital Transformation Assistant internship described by Salomon/Amer Sports.
+Prepare for production and supply-chain planning roles in an industrial company, at the
+intersection of planning, data analysis, BI and digital transformation: supply/production planner
+with an analytics remit, planning data analyst, BI analyst on supply and operations data, or junior
+analytics engineer supporting a planning-system transformation.
+
+The work is deliberately built around the questions those roles answer daily — where demand, supply,
+capacity and inventory stop being in balance; whether a forecast is good enough to change a purchase
+order; and how a business rule becomes a tested, traceable requirement — rather than around any one
+employer's tooling.
 
 ## Portfolio story
 
@@ -16,7 +24,7 @@ Outputs:
 - PostgreSQL analytical model.
 - Reproducible Python ingestion and validation.
 - Supply planning calculations and exception list.
-- Power BI dashboard with inventory, capacity and delivery KPIs.
+- Reporting dashboard with inventory, capacity and delivery KPIs (specified for Power BI, delivered in Streamlit — see `README.md` "Known limitations").
 - Synthetic test scenarios.
 
 ### Project 2 — Demand Forecasting & Inventory Optimisation
@@ -29,7 +37,7 @@ Outputs:
 - Chronological or rolling-origin validation.
 - MAE/RMSE and appropriate metric caveats.
 - Replenishment scenarios based on forecast, lead time and stock position.
-- Power BI comparison of actuals, forecasts and errors.
+- Dashboard comparison of actuals, forecasts and errors (same substitution).
 
 ### Project 3 — ERP-to-APS Digital Transformation Simulator
 
@@ -48,7 +56,7 @@ Outputs:
 
 - Do not implement a production-grade APS optimiser.
 - Do not use confidential company data.
-- Do not claim an actual o9, SAP or Salomon integration.
+- Do not claim an actual o9, SAP or any named company's integration.
 - Do not build a complex cloud deployment before the local version works.
 - Do not add deep learning unless a clear business need and enough data justify it.
 - Prefer a finished, tested, explainable vertical slice over a large incomplete system.
