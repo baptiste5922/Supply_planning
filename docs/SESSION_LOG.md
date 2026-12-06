@@ -1386,3 +1386,106 @@ Append one entry after each meaningful working session. Keep entries concise and
   data you then report that score on is a form of leakage even when every individual score was
   computed correctly and without any temporal leakage at all.
 
+### 2026-12-06 — P1.6: Control Tower dashboard (Streamlit, replacing Power BI)
+
+- **Goal:** close P1.6, left `BLOCKED` since 2026-11-22. The user asked to replace the planned
+  Power BI report with a Streamlit dashboard (the same substitution already made for Phase 2's
+  P2.5, for the same reason: no Windows, no work/school Microsoft account), while keeping
+  `docs/POWER_BI_REPORT.md` as documentation rather than deleting or rewriting it.
+- **Implemented:**
+  - `src/supply_planning/planning/reporting.py` (new) — `shortage_overview`,
+    `weeks_of_cover_by_family`, `capacity_utilisation_pct`, `otif_by_supplier`. Capacity and the
+    shortage/coverage KPIs read the already-validated `analytics.v_capacity_utilisation` view and
+    `fct_projected_inventory` table directly; only supplier OTIF needed a Python rebuild, because
+    `analytics.v_supplier_otif` pre-aggregates to one row per supplier and can no longer be
+    filtered by family/product the way the dashboard's acceptance criterion requires - the same
+    "reconcile the formula, not a pre-aggregated result" choice `docs/POWER_BI_REPORT.md` §1.1
+    made for its DAX measures, applied in pandas instead.
+  - `dashboard/pages/1_Control_Tower.py` (new) - three tabs reproducing
+    `docs/POWER_BI_REPORT.md` §3.1-§3.3 one for one: Shortage & Coverage (planning-origin,
+    family and product filters; Weeks of Cover, no-forward-demand count, SKUs-with-shortage KPIs;
+    a per-family bar chart; a per-SKU shortage-over-time line chart), Capacity (family and week-
+    range filters; a 100%-reference-line Altair chart; row-level detail), Supplier Delivery/OTIF
+    (family/product filters; a worst-to-best supplier bar chart; OTIF-lines/lines-due KPI pair).
+    Same synthetic-data banner and disclosure text as the Power BI spec, reproduced verbatim where
+    the wording was already agreed.
+  - `tests/test_planning_reporting.py` (new, 4 tests) - hand-built `DataFrame`s checking each
+    formula against the SQL views' exact rules (0-day OTIF tolerance, `cancelled_by_alpiflow`
+    exclusion, ratio-of-sums vs. average-of-rows for capacity, origin-row-only for weeks of cover).
+  - `requirements.txt`: pinned `altair==6.3.0` (already installed transitively via `streamlit`,
+    now imported directly for the capacity chart's reference line).
+  - `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `README.md` updated to describe the Streamlit
+    deliverable; `docs/POWER_BI_REPORT.md` kept **fully intact**, only its status header was
+    amended to point at the superseding decision.
+- **Concepts learned:** why Streamlit's "query live" model let most KPIs just reuse an existing
+  SQL view unmodified (DirectQuery-like), while Power BI's Import-mode model forced every measure
+  to be reimplemented as DAX regardless of whether the underlying view could already answer the
+  filtered question; why a ratio aggregated across rows (ratio-of-sums) and the average of each
+  row's own ratio (average-of-rows) are different numbers, and which one a KPI almost always wants.
+- **Checks run and actual results:** `PYTHONPATH=src python -m pytest` -> **175 passed** (171 +
+  4 new), 0 failures. Streamlit app started locally (`streamlit run dashboard/app.py`) and the
+  Control Tower page was opened and driven in a real browser (Chrome via the `claude-in-chrome`
+  extension - available this session, unlike the P1.6/P2.5/P2.6 sessions where it was not): all
+  three tabs rendered, filters were exercised (family multiselect, planning-origin/week/product
+  selectors), and every number was checked against `docs/POWER_BI_REPORT.md` §3.4's already-
+  recorded SQL validation results - Weeks of Cover avg **1.98** (120 rows, 0
+  `no_forward_demand`), **117** SKUs with shortage, capacity utilisation FOOT/2026-06-15
+  **122.3%**, supplier OTIF **71/215 = 33.0%**. All four reconciled exactly.
+- **Bug caught by that live check, not by the test suite:** the Weeks of Cover KPI card first
+  computed `cover['avg_weeks_of_cover'].mean()` - the mean of `reporting.weeks_of_cover_by_family`'s
+  four per-family averages (1.87) - instead of the plain row-level average over every selected
+  SKU that the DAX measure actually specifies (1.98). The two differ because the first version
+  silently re-weights every family equally regardless of its SKU count. Fixed by computing the
+  KPI directly from the origin rows (`weeks_ahead = 0`) rather than from the per-family summary.
+  `tests/test_planning_reporting.py` tests the module's functions correctly but does not cover
+  this dashboard-page-level aggregation choice - a reminder that "the functions are tested" and
+  "the page reads them correctly" are different, both-necessary claims.
+- **Follow-up (same session, user feedback):** the user pointed out the raw "117 SKUs with
+  shortage" count was not informative - too close to "almost every SKU," so it tells a planner
+  nothing to act on. Checked against the live data before deciding anything: 96 of those 117 SKUs
+  have **zero confirmed purchase-order receipt anywhere in the 13-week horizon** - with nothing
+  ever added back to stock, a shortage for those SKUs is the guaranteed arithmetic result of the
+  recurrence, not a planning signal. Presented the user two options (wire Phase 2's forecast into
+  `planning/run.py`'s demand assumption vs. a dashboard-only split) and the user chose the
+  dashboard-only fix, explicitly deferring the bigger P1.5-rewrite option. Implemented:
+  `reporting.shortage_overview` gained a `has_confirmed_receipt` column (1 new test, plus an
+  extra assertion on the existing hand-built example), and the Shortage & Coverage tab now shows
+  a "needs attention" table (confirmed receipt, still short - 21 SKUs) with the other 96
+  collapsed into a labelled "structural, expected" expander. Re-verified live in the browser.
+  `PYTHONPATH=src python -m pytest` -> **176 passed** (175 + 1 new).
+- **Second follow-up (same session, user feedback):** the user asked what the per-SKU
+  "Projected shortage over time" line chart actually showed, since no model - not even a
+  simple average - was visibly being fitted anywhere. Investigated before answering: the chart
+  was not a forecast at all - `fct_projected_inventory.projected_shortage_units`'s demand input
+  is read straight from `analytics.fct_demand_actual` for the "future" weeks too
+  (`planning/run.py`'s own docstring: "until Phase 2 produces a real forecast... every week...
+  is read from `analytics.fct_demand_actual`"), i.e. it silently assumes perfect knowledge of
+  future demand - the same idea as P2.4's `oracle` scenario, just unlabelled here. Offered three
+  options (add a clear caption, remove the chart, or leave it since the user only asked to
+  understand it); the user chose to **remove the chart** entirely. Implemented: dropped the
+  per-product selectbox and the chart block from `dashboard/pages/1_Control_Tower.py`. The same
+  caveat still technically applies to every other number left on this tab (Weeks of Cover,
+  shortage counts, the needs-attention/structural split) - not addressed here, the same deferred
+  "wire P2's forecast into P1.5" task already noted covers it if the user wants it done properly
+  rather than patched page by page.
+- **Known limitations / decisions:** only one planning run exists
+  (`planning_origin_date = 2026-05-04`), so the origin selector has a single option today -
+  stated on the page itself, with `docs/POWER_BI_REPORT.md` §1.3's double-counting risk explained
+  for when a second run is added. `docs/fiche_technique.md` (personal revision notes, dated
+  2026-11-15) still describes the Power BI target architecture and was deliberately left
+  unchanged - it is the user's own study document, out of scope for this task. This session's
+  browser-automation access became unavailable partway through (same blocker class as several
+  earlier sessions) - the chart removal was verified by code review and `py_compile`, not
+  re-confirmed visually in a running browser; flagged for visual confirmation next session.
+- **Next task:** P2.9 (Phase 2 milestone write-up, still open from the previous session) and the
+  pending decision from the 2026-12-06 ad hoc session (on the `p2.8b-pack-safety-stock-
+  exploration` branch, not yet merged) on whether to wire the measured safety-stock
+  recommendation into `forecasting/scenarios.py`/`planning/run.py`. The same decision now also
+  covers the Control Tower's Shortage & Coverage tab, which still silently uses real future
+  demand rather than a forecast for every remaining number on it.
+- **Question I can now answer without AI:** why a dashboard KPI can pass every unit test on its
+  underlying functions and still show the wrong number - the bug lived in how the page combined
+  two already-correct functions, a layer no function-level test can see. Separately: why a chart
+  can be labelled "projected" and still contain zero prediction - "projected" described the
+  balance-equation recurrence being carried forward in time, not the demand value fed into it.
+

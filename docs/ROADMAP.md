@@ -73,23 +73,71 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   - Results match hand-calculated examples.
   - Zero demand and missing lead-time behaviour are tested.
 
-### P1.6 — Build Power BI report
-- Status: BLOCKED (2026-11-22)
-- Deliverables: report file or documented report specification plus screenshots
+### P1.6 — Build the Control Tower report (Streamlit, replacing Power BI)
+- Status: DONE (2026-12-06)
+- Deliverables: `dashboard/pages/1_Control_Tower.py`, `src/supply_planning/planning/reporting.py`
+  (`tests/test_planning_reporting.py`)
 - Acceptance criteria:
   - Product/time filtering works.
   - KPI definitions and units are visible.
   - Important measures reconcile to SQL.
   - Synthetic data is disclosed.
-- Progress: semantic model, DAX measures and page specification are written in
-  `docs/POWER_BI_REPORT.md` §1–§3; the four SQL validation queries were run against the local dev
-  database and match the P1.5 session log exactly. **Two build paths tried, both blocked** —
-  see `docs/POWER_BI_REPORT.md` §4.1: (a) Power BI Desktop requires Windows, not available on this
-  Mac; (b) Power BI Service (`app.powerbi.com`) requires a work/school Microsoft account, and the
-  user only has a personal email — creating a trial tenant is an account-creation action left to the
-  user, not attempted by the assistant. §4.2 is the exact checklist to finish the build once either
-  blocker is resolved. Do not mark DONE until screenshots and the DAX-vs-SQL reconciliation exist —
-  a specification is not a report. Work is paused here by user decision (2026-11-22).
+- History: the original deliverable was a Power BI report. Its semantic model, DAX measures and
+  page specification were written and SQL-validated (`docs/POWER_BI_REPORT.md` §1–§3, still kept
+  in full as documentation), but **two build paths were tried and both were genuinely blocked**,
+  not just inconvenient — `docs/POWER_BI_REPORT.md` §4.1: (a) Power BI Desktop requires Windows,
+  not available on this Mac; (b) Power BI Service (`app.powerbi.com`) requires a work/school
+  Microsoft account, and the user only has a personal email. The task sat `BLOCKED` from
+  2026-11-22 until this session, when the user asked to replace the Power BI phase with a
+  Streamlit dashboard instead — the same substitution already made for Phase 2 (P2.5), for the
+  same environmental reason.
+- What changed from the Power BI spec: Streamlit queries PostgreSQL live rather than importing a
+  snapshot, so most KPIs are read directly from the already-validated `analytics` views/tables
+  instead of being reimplemented as a DAX measure. The one exception is supplier OTIF
+  (`v_supplier_otif` pre-aggregates to one row per supplier and can't be filtered by family/
+  product any further) — its formula is rebuilt in pandas
+  (`reporting.otif_by_supplier`, unit-tested against the view's exact rules: 0-day tolerance
+  `ASM-06`, `cancelled_by_alpiflow` excluded from the denominator). The three report pages, their
+  filters and every disclosure text box from `docs/POWER_BI_REPORT.md` §3 are reproduced as three
+  Streamlit tabs.
+- Verified: the dashboard's numbers were checked live in a browser against the exact validation
+  results already recorded in `docs/POWER_BI_REPORT.md` §3.4 — Weeks of Cover avg **1.98** (120
+  rows, 0 `no_forward_demand`), **117** SKUs with shortage, capacity utilisation FOOT/2026-06-15
+  **122.3%**, supplier OTIF overall **71/215 = 33.0%** — all four reconciled exactly. One real
+  bug was caught and fixed during this check: the Weeks of Cover KPI card first averaged
+  `reporting.weeks_of_cover_by_family`'s per-family averages (1.87, wrong — silently re-weights
+  every family equally) instead of averaging every selected SKU's row directly (1.98, matches the
+  DAX measure's definition) — `tests/test_planning_reporting.py` does not cover this distinction
+  at the dashboard-page level, only within the reporting module, so this class of bug is still
+  only caught by the live reconciliation check, not by the test suite.
+  `PYTHONPATH=src python -m pytest` → 175 passed (171 + 4 new).
+- Follow-up (same session, user feedback): a raw "117 SKUs with shortage" count was flagged as
+  near-useless as a planning signal — 96 of those 117 have **no confirmed purchase-order receipt
+  anywhere in the 13-week horizon**, so with nothing ever added back to stock a shortage is the
+  guaranteed arithmetic result, not something a planner can act on. Considered and explicitly
+  **deferred**: wiring Phase 2's forecast (or the measured safety-stock recommendation from the
+  2026-12-06 ad hoc session) into `planning/run.py`'s demand assumption — a real fix, but a larger
+  task that would change a `DONE` P1.5 deliverable and blur the forecasting/replenishment
+  separation P2.4 deliberately maintained; left for a future roadmap task if wanted. Implemented
+  instead, in-scope for P1.6: `reporting.shortage_overview` gained a `has_confirmed_receipt`
+  column (tested, `tests/test_planning_reporting.py`), and the dashboard splits the shortage table
+  into "structural" (no confirmed receipt — 96 SKUs, collapsed by default) and "needs attention"
+  (has a confirmed receipt and still runs short — 21 SKUs). Re-verified live in the browser after
+  the change. `PYTHONPATH=src python -m pytest` → 176 passed.
+- Second follow-up (same session): the user asked what the per-SKU "Projected shortage over
+  time" line chart actually represented, since no model (not even an average) was visibly being
+  fitted anywhere. Answer: it isn't a forecast at all - the chart replayed
+  `fct_projected_inventory.projected_shortage_units`, whose demand input is read straight from
+  `analytics.fct_demand_actual` for the "future" weeks too (`planning/run.py`'s own docstring:
+  "until Phase 2 produces a real forecast... every week... is read from
+  `analytics.fct_demand_actual`") - i.e. it silently assumed perfect knowledge of future demand,
+  the same idea as P2.4's `oracle` scenario, just unlabelled here. Offered three options (label
+  it clearly, remove it, or leave as-is); the user chose to **remove the chart**
+  (`dashboard/pages/1_Control_Tower.py`: dropped the per-product selector and the chart block).
+  The same caveat still technically applies to every other number on this tab (Weeks of Cover,
+  shortage counts, the needs-attention/structural split) - not addressed here, same deferred
+  "wire P2's forecast into P1.5" task noted above covers it. `PYTHONPATH=src python -m pytest` →
+  176 passed (no test covered the removed chart, since it had no reusable function behind it).
 
 ### P1.7 — Publish and explain milestone
 - Status: DONE (2026-11-22)

@@ -13,7 +13,7 @@ and digital transformation (the target role brief is in `docs/PROJECT_BRIEF.md`)
 
 | # | Project | Question it answers | Status |
 |---|---|---|---|
-| 1 | **Supply Planning Control Tower** | Where are demand, supply, capacity and inventory out of balance, and by when? | Data model, ingestion, KPIs and exceptions done ([Phase 1](#phase-1--supply-planning-control-tower) below). BI report blocked — see [Limitations](#known-limitations). |
+| 1 | **Supply Planning Control Tower** | Where are demand, supply, capacity and inventory out of balance, and by when? | Data model, ingestion, KPIs, exceptions and a Streamlit Control Tower dashboard done ([Phase 1](#phase-1--supply-planning-control-tower) below). |
 | 2 | **Demand Forecasting & Inventory Optimisation** | Would a forecast beat a simple baseline, and how would that change a replenishment decision? | EDA, experiment design, model comparison, replenishment scenarios and a Streamlit reporting dashboard done ([Phase 2](#phase-2--demand-forecasting--inventory-optimisation) below). |
 | 3 | **ERP-to-APS Digital Transformation Simulator** | Can a business process be turned into traceable requirements, tests and a transparent planning simulation? | Not started. |
 
@@ -78,6 +78,36 @@ Running the pipeline below against the committed 120-product sample (`data/sampl
   [Limitations](#known-limitations)), not a defect in the calculation.
 
 All four numbers are reproduced by the manual verification steps in [Getting started](#getting-started).
+
+### P1.6 — Control Tower dashboard
+
+`dashboard/pages/1_Control_Tower.py` (Streamlit) replaces the originally planned Power BI report,
+blocked on this platform for the same reason the Phase 2 dashboard already worked around (no
+Windows, no work/school Microsoft account — `docs/POWER_BI_REPORT.md` §4.1, kept in full as a
+reference spec). Unlike the Phase 2 dashboard, every number here is read **live** from PostgreSQL,
+not a saved snapshot — most KPIs reuse the already-validated `analytics` views/tables as-is;
+supplier OTIF is the one measure rebuilt in pandas
+(`src/supply_planning/planning/reporting.py`), because its view pre-aggregates to one row per
+supplier and can no longer be filtered by family or product. Three tabs, matching the original
+Power BI page spec one for one: Shortage & Coverage, Capacity (with a 100% overload reference
+line), and Supplier Delivery (OTIF).
+
+The Shortage & Coverage tab goes one step further than the Power BI spec: a raw "SKUs with
+shortage" count was found, in review, to be near-useless as a planning signal — most of this
+sample's SKUs have no confirmed purchase-order receipt anywhere in the 13-week horizon at all,
+so with nothing ever added back to stock, a shortage is the guaranteed arithmetic result, not
+something a planner can act on. The shortage table is split into **structural** (no confirmed
+receipt in the horizon — 96 of 117 shortage SKUs on the sample data, collapsed by default) and
+**needs attention** (has a confirmed receipt and still runs short — 21 SKUs, the receipt exists
+but is too late or too small). Whether to go further and wire Phase 2's forecast into this
+calculation instead of P1.5's raw-actual-demand assumption was discussed and deliberately
+deferred — see `docs/ROADMAP.md`'s P1.6 entry.
+
+Run it with `streamlit run dashboard/app.py` (step 12 below) — Streamlit discovers the page
+automatically. Verified by checking the rendered page in a browser against the exact SQL
+validation numbers already recorded in `docs/POWER_BI_REPORT.md` §3.4: Weeks of Cover avg
+**1.98**, **117** SKUs with shortage, capacity utilisation FOOT/2026-06-15 **122.3%**, supplier
+OTIF **71/215 = 33.0%** — all four reconciled exactly.
 
 ## Phase 2 — Demand Forecasting & Inventory Optimisation
 
@@ -413,13 +443,15 @@ jupyter nbconvert --to notebook --execute --output p2_3_baseline_vs_statistical.
 # 11. (Optional) Re-run the P2.4 replenishment scenario comparison headlessly
 jupyter nbconvert --to notebook --execute --output p2_4_replenishment_scenarios.ipynb notebooks/p2_4_replenishment_scenarios.ipynb
 
-# 12. (Optional) Launch the P2.5 Streamlit dashboard — reads the tables steps
-#     10 and 11 just wrote to (analytics.fct_forecast_backtest,
-#     analytics.fct_replenishment_scenario)
+# 12. (Optional) Launch the Streamlit dashboards — the P2.5 forecasting page
+#     reads the tables steps 10 and 11 just wrote to
+#     (analytics.fct_forecast_backtest, analytics.fct_replenishment_scenario);
+#     the P1.6 Control Tower page (in the sidebar) reads live from the tables
+#     steps 7 and 8 just wrote to
 streamlit run dashboard/app.py
 ```
 
-Expected result at step 5: `167 passed`. Steps 7 and 8 are the only steps that write to
+Expected result at step 5: `175 passed`. Steps 7 and 8 are the only steps that write to
 PostgreSQL; step 7 should report exactly 4 issues (see `data/sample/README.md` for exact keys),
 and step 8 should flag most SKUs as `infeasible_replenishment` — expected, per the limitation
 above, not an error. Step 9's expected findings are listed in [Phase 2](#p21--weekly-demand-eda)
@@ -437,23 +469,27 @@ above; step 10's in [P2.3](#p23--baseline-vs-statistical-models); step 11's in
 ├── src/supply_planning/       # Generator, ingestion, planning-calculation, EDA and forecasting packages
 ├── scripts/                   # CLI entry points (generate / ingest / plan)
 ├── notebooks/                  # EDA notebooks (reproducible: calls only reusable src/ functions)
-├── dashboard/                   # P2.5 Streamlit app — reads saved analytics tables, no live recompute
+├── dashboard/                   # Streamlit app: P2.5 (saved results) + P1.6 Control Tower (live queries)
 ├── data/sample/                # Small, committed, deterministic fixture with documented edge cases
 └── tests/                     # pytest suite — determinism, ingestion, planning and EDA checks
 ```
 
 ## Known limitations
 
-- **No Power BI report yet.** The semantic model, DAX measures and page specification are fully
-  written and SQL-validated (`docs/POWER_BI_REPORT.md`), but the `.pbix` itself does not exist:
-  Power BI Desktop requires Windows (unavailable here), and the Power BI Service alternative
-  requires a work/school Microsoft account, which this project doesn't have. Both blockers are
-  environmental, not design gaps — see `docs/POWER_BI_REPORT.md` §4.1. The P2.5 Streamlit
-  dashboard covers Phase 2's reporting need in the meantime; Phase 1's Power BI report remains
-  unbuilt.
+- **No Power BI report was built, by design.** The semantic model, DAX measures and page
+  specification are fully written and SQL-validated (`docs/POWER_BI_REPORT.md`, kept as a
+  reference spec), but the `.pbix` itself does not exist: Power BI Desktop requires Windows
+  (unavailable here), and the Power BI Service alternative requires a work/school Microsoft
+  account, which this project doesn't have. Both blockers are environmental, not design gaps —
+  see `docs/POWER_BI_REPORT.md` §4.1. Both Phase 1 (P1.6) and Phase 2 (P2.5) reporting needs are
+  instead covered by Streamlit dashboards (`dashboard/`), reading the same `analytics` tables a
+  Power BI report would have queried.
 - **117 of 120 sample SKUs show a projected shortage.** This sample's demand and inventory are
   generated independently of each other, not as one consistent supply/demand simulation — a
-  deliberate scope cut for a small fixture, documented in `data/sample/README.md`.
+  deliberate scope cut for a small fixture, documented in `data/sample/README.md`. The P1.6
+  Control Tower dashboard separates the 96 of those 117 with no confirmed receipt anywhere in the
+  horizon (structural, expected) from the 21 that have a confirmed receipt and still run short
+  (the actually actionable subset).
 - **No currency or unit cost anywhere in the data model.** Excess stock can be shown in pieces,
   never in money — any "where do we tie up cash" question can only be answered in units.
 - **The 95%/98% service-level target (`ASM-08`) is a registered assumption, never wired into a

@@ -3,7 +3,9 @@
 > **Disclaimer.** Alpiflow is a **fictional** company and every dataset in this portfolio is
 > **synthetic**. See `docs/BUSINESS_RULES.md` for the business frame and the assumptions register.
 
-- **Status:** v1 — P0.3
+- **Status:** v1 — P0.3 (amended 2026-12-06 by P1.6: the Phase 1 consumption layer is Streamlit,
+  not Power BI — Power BI stayed blocked on this platform, no Windows, no work/school Microsoft
+  account, `docs/POWER_BI_REPORT.md` §4.1, the same reason Phase 2 (P2.5) already used Streamlit)
 - **Date:** 2026-10-20
 - **Scope:** data flow, component responsibilities and source-of-truth decisions for the three
   portfolio projects.
@@ -39,7 +41,7 @@ figure — thresholds, lead times and KPI formulas live in `docs/BUSINESS_RULES.
 │ (deterministic,  │               │                         │
 │  seeded) P1.3    │               v                         v
 └──────────────────┘      ┌─────────────────┐      ┌───────────────────┐     ┌──────────────┐
-                          │ 3. transform    │      │ schema  analytics │     │  Power BI    │
+                          │ 3. transform    │      │ schema  analytics │     │  Streamlit   │
                           │    facts/dims   │─────>│ star schema +     │────>│  Control     │
                           └─────────────────┘      │ planning results  │     │  Tower       │
                                                    └─────────┬─────────┘     └──────────────┘
@@ -56,9 +58,9 @@ figure — thresholds, lead times and KPI formulas live in `docs/BUSINESS_RULES.
                           └─────────────────┘      └───────────────────┘
 ```
 
-Read the diagram as a one-way street: **nothing flows right to left.** Power BI never writes to
-PostgreSQL, PostgreSQL never writes back to a CSV source, and the forecasting notebooks never
-mutate `clean`. A one-way flow is what makes a result reproducible — you can always rebuild every
+Read the diagram as a one-way street: **nothing flows right to left.** The Streamlit dashboards
+never write to PostgreSQL, PostgreSQL never writes back to a CSV source, and the forecasting
+notebooks never mutate `clean`. A one-way flow is what makes a result reproducible — you can always rebuild every
 layer downstream of a source by re-running the pipeline.
 
 ### 1.2 Phase 3 — Odoo added as an **optional** operational source
@@ -109,7 +111,7 @@ component quietly taking on a job that belongs to another.
 | **Python — planning logic** | Compute the projected inventory recurrence, coverage, shortages, capacity load, OTIF | Hard-code a threshold — every assumption comes from configuration |
 | **Python — forecasting** (Phase 2) | Train, evaluate chronologically, write forecasts with `model_version` and `forecast_origin` | Overwrite actuals; reuse future information |
 | **PostgreSQL** | Persist the three layers, enforce keys/constraints, serve queryable data products | Host business logic in triggers or stored procedures (logic stays in versioned Python/SQL files) |
-| **Power BI** | Filter, aggregate, present; hold presentation-level measures only | Re-implement a KPI formula that SQL already computes — it must reconcile, not reinterpret |
+| **Streamlit** | Filter, aggregate, present; hold presentation-level measures only | Re-implement a KPI formula that SQL already computes — it must reconcile, not reinterpret |
 | **Odoo** (Phase 3) | Play the operational system of record for transactions | Receive any write from this project |
 | **Tests** (`tests/`) | Verify schema, ingestion failure paths, planning arithmetic against hand-calculated examples | Replace the manual verification procedures documented per task |
 
@@ -172,7 +174,7 @@ a copy.
 | Safety stock, service targets, tolerances | Configuration (`ASM-03`, `ASM-06`, `ASM-08`) | unchanged | Planning parameters belong to the planning system, not to the ERP. |
 | **Demand forecast** | **This project** (`analytics.fct_demand_forecast`) | unchanged | Produced here; never pushed to Odoo. |
 | **Projected inventory, coverage, shortages, exceptions** | **This project** (`analytics`) | unchanged | Derived values. If they disagree with a source, the source is right and our logic is wrong. |
-| KPI values shown on a dashboard | SQL in `analytics` | unchanged | Power BI reconciles to SQL. A divergence is a Power BI bug, by definition (P1.6 acceptance criterion). |
+| KPI values shown on a dashboard | SQL in `analytics` | unchanged | Streamlit reconciles to SQL. A divergence is a dashboard bug, by definition (P1.6/P2.5 acceptance criterion). |
 
 Two consequences worth stating explicitly:
 

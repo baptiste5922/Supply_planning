@@ -36,3 +36,11 @@ statsmodels==0.14.5
 # Microsoft account), so Streamlit stands in as a locally-run reporting UI
 # over the same `analytics` tables Power BI would have queried.
 streamlit==1.67.0
+
+# Phase 1 Control Tower dashboard (P1.6): a reference line at 100% on the
+# capacity-utilisation chart (dashboard/pages/1_Control_Tower.py) needs a
+# chart library with explicit layering - Streamlit's own st.*_chart helpers
+# can't draw one. Altair is already installed transitively as Streamlit's
+# charting backend; pinned explicitly here because it is now imported
+# directly, not just used internally by Streamlit.
+altair==6.3.0
