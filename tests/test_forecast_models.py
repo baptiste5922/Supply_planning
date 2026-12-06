@@ -7,6 +7,7 @@ from supply_planning.forecasting.models import (
     croston_forecast,
     holt_forecast,
     holt_winters_forecast,
+    mean_forecast,
     naive_forecast,
     polynomial_forecast,
     seasonal_naive_forecast,
@@ -22,6 +23,12 @@ def test_naive_repeats_last_value():
     train = _series([1, 2, 3])
     forecast = naive_forecast(train, horizon=4)
     assert list(forecast) == [3.0, 3.0, 3.0, 3.0]
+
+
+def test_mean_repeats_the_training_average():
+    train = _series([1, 2, 3, 4])
+    forecast = mean_forecast(train, horizon=3)
+    assert list(forecast) == [2.5, 2.5, 2.5]
 
 
 def test_holt_extrapolates_a_linear_trend():
