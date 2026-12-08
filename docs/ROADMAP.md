@@ -305,7 +305,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
   Full suite re-run 2026-12-06: 176 passed.
 
 ### P2.9 — Publish and explain milestone
-- Status: IN_PROGRESS (2026-12-06)
+- Status: DONE (2026-12-08)
 - Scope, agreed with the user: close the Phase 2 milestone **and** make the repository presentable
   to an industrial recruiter before Phase 3 starts — the public GitHub repository was 20 commits
   behind (`origin/main` at `b6790c2`, end of P1.7), so neither Phase 2 nor the P1.6 dashboard was
@@ -315,8 +315,8 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
     the committed fixture" states the rolling-origin design, the baseline comparison and the
     order-quantity consequence, each linking to `docs/FORECAST_EXPERIMENT.md` §7 rather than
     restating it; the full reasoning moved to `docs/CASE_STUDY.md`.
-  - User can explain leakage, the split strategy and the chosen metrics. **Pending** — spoken
-    checkpoint, not a file.
+  - User can explain leakage, the split strategy and the chosen metrics. **Met** — spoken
+    checkpoint, done with the user; not a file, so it leaves no artefact in the repository.
   - Reviewer agent has no unresolved blockers. **Met** — the pass was run before merging, not
     after. It returned two blockers, both in the README quickstart: a documented command that
     destroyed the committed 208-week fixture (and a false "byte-for-byte" determinism claim), and a
@@ -347,13 +347,22 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`. Do not mark a task DONE
 - Checks run: `ruff check .` clean, `ruff format --check .` clean, `python -m pytest` **184
   passed** (176 before the `p2.8b` merge), 0 `DeprecationWarning` (was 2), `pip install -e .`
   followed by an import and a script run with `PYTHONPATH` unset.
-- Not done, and why: **dashboard screenshots** — the `claude-in-chrome` extension was not
-  connected this session (same blocker class as several earlier sessions), so no capture was
-  possible; the README deliberately references no image file, so nothing is broken. **The
-  `docker-compose.yml` has not been executed**: the Docker daemon was not running on this machine.
-  Its SQL-init assumption was verified statically (no `CREATE ROLE`/`GRANT` anywhere in `sql/`,
-  `001`…`007` ordering correct) but the stack has never actually been brought up — stated here
-  rather than implied by its presence in the README.
+- Delivered 2026-12-08 (second session on this task): **the six dashboard screenshots**, the gap
+  the first session could not close. Captured by the user (`docs/screenshots/`), then read and
+  reconciled one by one against the README's "Results on the committed fixture" table before being
+  committed — 1.98 weeks of cover, 117 SKUs short, `FOOT` at ~122 % in the week of 2026-06-15,
+  71/215 OTIF lines, `holt_winters_52` MAE 2.59 vs `naive` 5.71, order-quantity error 0.10 vs 2.05.
+  Every figure matches; none was taken on a regenerated fixture. New README section
+  "The dashboards" places each image next to the figure it demonstrates, which closes the real
+  gap recorded on 2026-12-06: a reader who will never install PostgreSQL now sees that the
+  pipeline produces something. Two naming defects fixed on the way, both of which would have
+  broken only in production: the directory was created as `docs/Screenshots` (capital S — silently
+  fine on case-insensitive macOS, a 404 on GitHub and on Linux CI), and one file carried a
+  malformed `_part1png.png` suffix.
+- Not done, and why: **the `docker-compose.yml` has not been executed** — the Docker daemon was
+  not running on this machine, in either session. Its SQL-init assumption was verified statically
+  (no `CREATE ROLE`/`GRANT` anywhere in `sql/`, `001`…`007` ordering correct) but the stack has
+  never actually been brought up — stated here rather than implied by its presence in the README.
 
 ### Candidate task — wire the Phase 2 forecast into the Phase 1 planning run
 - Status: TODO (not scheduled; recorded so it stops being buried inside P1.6's narrative)
