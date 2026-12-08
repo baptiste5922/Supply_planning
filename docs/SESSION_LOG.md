@@ -1710,3 +1710,43 @@ rename/reorder, the `pd.Timedelta` unit change, or line wrapping — no behaviou
 `zip(..., strict=True)` sites were property-tested across 360 model × series-length × horizon
 combinations with zero length mismatches; and every published figure was re-derived independently
 from the fixture and the `analytics` schema, matching to the digit.
+
+### 2026-12-08 — P2.9 Publish and explain milestone (second session): dashboard screenshots
+- **Goal:** Close the one gap the 2026-12-06 session could not close — the dashboards had never
+  been captured, so the public repository asserted results no reader could see without installing
+  PostgreSQL and replaying the pipeline.
+- **Implemented:**
+  - Six screenshots captured by the user and committed under `docs/screenshots/`: the three
+    Control Tower tabs (shortage & coverage, capacity, supplier OTIF) and the two forecasting
+    tabs, the model-comparison tab split into its table and its actual-vs-forecast chart.
+  - New README section **"The dashboards"**, placed between "Results on the committed fixture" and
+    "Getting started", pairing each image with the figure it demonstrates rather than restating
+    the numbers a third time. `docs/screenshots/` added to the repository-structure tree.
+  - Two naming defects fixed before committing: the directory had been created as
+    `docs/Screenshots` with a capital S, which works on case-insensitive macOS and 404s on GitHub
+    and Linux CI; and `04-forecasting-models_part1png.png` carried a malformed suffix. Renamed to
+    `04a-forecasting-models-overall.png` / `04b-forecasting-models-actual-vs-forecast.png`.
+- **Concepts learned:** A screenshot is the only artefact in this repository that no one can
+  re-derive by re-running something — which is exactly why it has to be reconciled against the
+  documented figures before it is trusted, not after. Case-only renames are also a real
+  portability trap: `git mv` refuses them in one step on APFS, so the fix is a two-step rename
+  through a temporary name.
+- **Checks run and actual results:** Each of the six images read and compared line by line against
+  the README's "Results on the committed fixture" table — weeks of cover **1.98**, **117** SKUs
+  with a projected shortage at origin `2026-05-04`, `FOOT` capacity at **~122 %** in the week of
+  2026-06-15 above the dashed 100 % line, OTIF **71 / 215**, `holt_winters_52` MAE **2.59** /
+  R² **0.85** against `naive` **5.71** / **0.18**, `seasonal_naive` **2.88** / **0.82**, and mean
+  absolute order-quantity error vs. the oracle **0.10** against **2.05**. All match; none was taken
+  on a regenerated fixture. Every markdown image link in the README checked programmatically to
+  resolve to a file on disk — the only non-resolving target is the CI badge, which is an absolute
+  URL by design.
+- **Known limitations / decisions:** The screenshots are static; the filters cannot be exercised by
+  a reader — a public deployment was discussed and deliberately left out of scope, so that Phase 2
+  closes as it was originally planned rather than growing a new workstream at the finish line. The
+  `docker-compose.yml` is **still unexecuted** — the Docker daemon was down again this session.
+  Deployment was deliberately kept out of P2.9: its acceptance criteria say nothing about it, and
+  folding it in would have merged two roadmap tasks into one session.
+- **Next task:** Phase 3 (P3.1) — ERP-to-APS Digital Transformation Simulator. Phase 2 is closed.
+- **Question I can now answer without AI:** Why a dashboard screenshot has to be reconciled against
+  the documented numbers before it is committed, and why a capital letter in a directory name can
+  pass every local check and still break the published README.

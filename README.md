@@ -76,6 +76,34 @@ Phase 2 — 8 rolling origins × 120 SKUs × 13 weeks × 7 models = **87 360 eva
   weeks score R² −1.48, the low-volume `PACK` family 0.27, and 25 of 120 SKUs stay negative even
   under the best model. Three independently diagnosed causes, none fixed by the same lever.
 
+## The dashboards
+
+Two Streamlit apps, one per phase, both reading the `analytics` schema the pipeline wrote. Power BI
+was the original Phase 1 deliverable and is still fully specified in
+[`docs/POWER_BI_REPORT.md`](docs/POWER_BI_REPORT.md), but it could not be built on this machine
+(§4.1: Desktop is Windows-only, Service needs a work account) — Streamlit replaced it.
+
+Every figure below is the one in the table above, read off the running app rather than restated.
+
+### Phase 1 — Control Tower (`dashboard/pages/1_Control_Tower.py`)
+
+| | |
+|---|---|
+| ![Shortage and coverage tab](docs/screenshots/01-control-tower-shortage.png) | **Shortage & Coverage.** Weeks of cover **1.98**, **117** SKUs with a projected shortage, planning origin `2026-05-04`. SKUs with no forward demand are counted separately (**0** here) so they cannot quietly drag the average. The limitations panel is open by default — it is not a footnote the reader has to go looking for. |
+| ![Capacity tab](docs/screenshots/02-control-tower-capacity.png) | **Capacity.** `FOOT` breaks **122 %** in the week of 2026-06-15. The dashed line at 100 % is the feasibility boundary, and utilisation is deliberately not capped (`ASM-04`, `docs/BUSINESS_RULES.md` §4.3): an overload a planner must act on stays visible instead of being flattened to "100 %". |
+| ![Supplier OTIF tab](docs/screenshots/03-control-tower-otif.png) | **Supplier Delivery.** **71 / 215 = 33.0 %** on-time-in-full, worst supplier first. The line count sits next to the rate on purpose — a percentage without its denominator is not a supplier conversation. 0-day tolerance (`ASM-06`), deliberately strict. |
+
+### Phase 2 — Forecasting results (`dashboard/app.py`)
+
+| | |
+|---|---|
+| ![Model comparison](docs/screenshots/04a-forecasting-models-overall.png) | **Model comparison.** `holt_winters_52` MAE **2.59** / R² **0.85** against the `naive` baseline's **5.71** / **0.18**. The interesting row is `seasonal_naive`: **2.88** / **0.82** with no fitting at all. The second interesting row is `holt_winters_4` — the same method with the wrong seasonal period, down at **0.20**. Choosing the period mattered more than choosing the method. |
+| ![Actual vs forecast](docs/screenshots/04b-forecasting-models-actual-vs-forecast.png) | **Actual vs. forecast, one SKU, one fold.** Every model's 13-week path against the recorded actual, selectable by fold and product. The flat lines are the models with no seasonal component; the one that tracks the mid-horizon collapse is `holt_winters_52`. |
+| ![Replenishment scenarios](docs/screenshots/05-forecasting-scenarios.png) | **Replenishment scenarios.** The accuracy gain survives the translation into a purchase decision: mean absolute order-quantity error against a perfect-information oracle is **0.10** units for `holt_winters_52` against **2.05** for `naive`. The `infeasible_orders` column (114 of 120 even for the oracle) is a known fixture property — demand and inventory are generated independently (P1.3) — not something forecasting introduced. |
+
+> The screenshots are static. To use the filters, run the apps yourself — steps 1 to 8 of
+> [Getting started](#getting-started) below build the database they read.
+
 ## Getting started
 
 Tested on macOS with Python 3.14 and PostgreSQL 17.
@@ -171,6 +199,7 @@ chflags nohidden .venv/lib/python3.14/site-packages/__editable__*.pth
 ```text
 .
 ├── docs/                     # Business rules, data dictionary, architecture, case study, roadmap, session log
+│   └── screenshots/          # Dashboard captures, taken on the committed fixture at origin 2026-05-04
 ├── sql/                      # Versioned DDL: schemas, tables, views, planning outputs (applied in order)
 ├── src/supply_planning/      # Generator, ingestion, planning, EDA and forecasting packages
 ├── scripts/                  # CLI entry points (generate / ingest / plan)
